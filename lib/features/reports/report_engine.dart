@@ -714,9 +714,11 @@ class ReportEngine {
                       ?.name ??
                   'Business Unit',
               'fin_contractor' =>
-                (row['contractor_name']?.toString().isNotEmpty == true)
-                    ? row['contractor_name'].toString()
-                    : 'Direct (VMIPL)',
+                (row['contractor_name']?.toString().trim().isNotEmpty == true)
+                    ? row['contractor_name'].toString().trim()
+                    : ((row['employment_type']?.toString().toLowerCase() == 'contract')
+                        ? 'Unassigned Contractor'
+                        : 'Direct (VMIPL)'),
               'fin_customer' => row['customer_name']?.toString() ?? 'Customer',
               'fin_part' => '${row['part_number']} — ${row['part_name']}',
               'fin_operation' => row['operation_name']?.toString() ?? 'Operation',

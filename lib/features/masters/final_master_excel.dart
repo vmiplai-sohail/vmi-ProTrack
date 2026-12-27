@@ -421,12 +421,37 @@ class FinalSevenSheetExcel {
 
     final outEmp = <Map<String, dynamic>>[];
     final seenEmp = <String>{};
+    // Detect Employee List.xlsx format vs 7-sheet consolidated Employees format!
+    final empSheet = workbook.sheetByName(sEmployees);
+    final empHdrRow = (empSheet != null && empSheet.rows.isNotEmpty)
+        ? empSheet.rows.first.map((h) => h.toLowerCase()).join('|')
+        : '';
+    final isEmpListFormat = empHdrRow.contains('employment type') &&
+        empHdrRow.indexOf('employment type') < (empHdrRow.contains('business unit') ? empHdrRow.indexOf('business unit') : 999);
+
     for (final r in rowsOf(sEmployees)) {
       final code = col(r.vals, 0);
       final name = col(r.vals, 1);
-      final buRaw = col(r.vals, 2);
-      final empType = col(r.vals, 3).isEmpty ? 'Direct' : col(r.vals, 3);
-      final contractorName = col(r.vals, 4);
+      final String buRaw;
+      final String empType;
+      final String contractorName;
+      final String designation;
+      final String statusVal;
+      if (isEmpListFormat) {
+        // Employee List.xlsx: Code | Full Name | Employment Type | Contractor Code | Business Unit | Designation | Status
+        empType = col(r.vals, 2).isEmpty ? 'Contract' : col(r.vals, 2);
+        contractorName = col(r.vals, 3);
+        buRaw = col(r.vals, 4);
+        designation = col(r.vals, 5).isEmpty ? 'Operator' : col(r.vals, 5);
+        statusVal = col(r.vals, 6).isEmpty ? 'Active' : col(r.vals, 6);
+      } else {
+        // Consolidated 7-sheet: Code | Name | Business Unit | Employment Type | Contractor | Status
+        buRaw = col(r.vals, 2);
+        empType = col(r.vals, 3).isEmpty ? 'Direct' : col(r.vals, 3);
+        contractorName = col(r.vals, 4);
+        designation = 'Operator';
+        statusVal = col(r.vals, 5).isEmpty ? 'Active' : col(r.vals, 5);
+      }
       if (code.isEmpty || name.isEmpty) {
         issues.add(SevenSheetIssue(
           sheet: sEmployees,
@@ -434,21 +459,11 @@ class FinalSevenSheetExcel {
           column: code.isEmpty ? 'Employee Code' : 'Employee Name',
           value: code,
           problem: 'Missing mandatory field.',
-          fix: 'Enter Employee Code and Employee Name (Business Unit is optional).',
+          fix: 'Enter Employee Code and Employee Name (Contractor and Business Unit are optional).',
         ));
         continue;
       }
-      if (empType.toLowerCase() == 'contract' && contractorName.isEmpty) {
-        issues.add(SevenSheetIssue(
-          sheet: sEmployees,
-          row: r.rowNo,
-          column: 'Contractor Name',
-          value: contractorName,
-          problem: 'Contractor Name is mandatory for Contract employees.',
-          fix: 'Enter Contractor Name or change Employment Type to Direct.',
-        ));
-        continue;
-      }
+      // Contractor is OPTIONAL even for Contract employees (blank -> NULL)!
       // Business Unit is OPTIONAL and supports comma-separated multi-BU!
       if (buRaw.isNotEmpty) {
         final buParts = buRaw.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
@@ -494,7 +509,9 @@ class FinalSevenSheetExcel {
         'business_unit': buRaw,
         'category': empType,
         'contractor_name': contractorName,
-        'status': col(r.vals, 5).isEmpty ? 'Active' : col(r.vals, 5),
+        'contractor_code': contractorName,
+        'designation': designation,
+        'status': statusVal,
       });
     }
 

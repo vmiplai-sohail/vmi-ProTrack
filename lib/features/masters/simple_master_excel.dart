@@ -48,10 +48,10 @@ class SimpleMasterExcel {
         ExcelColumnSpec(header: 'Employee Code', key: 'employee_code', kind: ExcelColKind.mandatory, width: 16),
         ExcelColumnSpec(header: 'Full Name', key: 'full_name', kind: ExcelColKind.mandatory, width: 24),
         ExcelColumnSpec(header: 'Employment Type (Direct/Contract)', key: 'employment_type', kind: ExcelColKind.mandatory, width: 26, dropdownValues: ['Direct', 'Contract']),
-        ExcelColumnSpec(header: 'Contractor Code', key: 'contractor_code', width: 18),
-        ExcelColumnSpec(header: 'Business Unit', key: 'business_unit', kind: ExcelColKind.mandatory, width: 26),
+        ExcelColumnSpec(header: 'Contractor Code', key: 'contractor_code', width: 20),
+        ExcelColumnSpec(header: 'Business Unit', key: 'business_unit', width: 26),
         ExcelColumnSpec(header: 'Designation', key: 'designation', width: 18),
-        ExcelColumnSpec(header: 'Status (Active/Inactive)', key: 'status', width: 20, dropdownValues: ['Active', 'Inactive']),
+        ExcelColumnSpec(header: 'Status (Active/Inactive)', key: 'status', kind: ExcelColKind.mandatory, width: 20, dropdownValues: ['Active', 'Inactive']),
       ],
       sampleRows: [
         ['901', 'Sample Operator One', 'Direct', '', 'Machining Business Unit', 'Operator', 'Active'],
@@ -247,66 +247,21 @@ class SimpleMasterExcel {
   }
 
   /// Open file picker, parse `.xlsx` or `.csv`, preview, and import directly into DB!
-  static Future<void> pickPreviewAndImport(
-    BuildContext context,
-    WidgetRef ref,
-    String masterKey, {
-    String? displayName,
-  }) async {
+  /// Public pure validator shared by both UI preview/import and automated tests.
+  static ({List<Map<String, dynamic>> payloads, List<String> errors}) parseAndValidate({
+    required String masterKey,
+    required ParsedWorkbook workbook,
+    required Stage3MasterState master,
+  }) {
     final spec = _specs[masterKey];
-    if (spec == null) return;
-
-    final picked = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['xlsx', 'csv'],
-    );
-    if (picked.isEmpty) return;
-    final f = picked.first;
-    final bytes = await f.readAsBytes();
-
-    ParsedWorkbook wb;
-    try {
-      if (f.name.toLowerCase().endsWith('.csv')) {
-        wb = XlsxEngine.parseCsv(bytes, sheetName: spec.sheetName);
-      } else {
-        wb = XlsxEngine.parseXlsx(bytes);
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Could not read file: $e'),
-            backgroundColor: AppColors.red,
-          ),
-        );
-      }
-      return;
-    }
-
-    if (wb.sheets.isEmpty) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('The uploaded Excel file has no sheets.'),
-            backgroundColor: AppColors.red,
-          ),
-        );
-      }
-      return;
+    if (spec == null || workbook.sheets.isEmpty) {
+      return (payloads: <Map<String, dynamic>>[], errors: <String>['The uploaded Excel file has no sheets.']);
     }
 
     // Use matching sheet if present, otherwise first sheet (so single-sheet user files always work!).
-    final sheet = wb.sheetByName(spec.sheetName) ?? wb.sheets.first;
+    final sheet = workbook.sheetByName(spec.sheetName) ?? workbook.sheets.first;
     if (sheet.rows.isEmpty) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('The uploaded Excel file is empty.'),
-            backgroundColor: AppColors.red,
-          ),
-        );
-      }
-      return;
+      return (payloads: <Map<String, dynamic>>[], errors: <String>['The uploaded Excel file is empty.']);
     }
 
     // Auto-detect header row (Row 1 for simple template, Row 3 for old banner templates).
@@ -328,18 +283,9 @@ class SimpleMasterExcel {
     }
 
     if (dataRows.isEmpty) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('No data rows found below the header row.'),
-            backgroundColor: AppColors.red,
-          ),
-        );
-      }
-      return;
+      return (payloads: <Map<String, dynamic>>[], errors: <String>['No data rows found below the header row.']);
     }
 
-    final master = ref.read(stage3MasterProvider);
     final payloads = <Map<String, dynamic>>[];
     final errors = <String>[];
 
@@ -352,11 +298,7 @@ class SimpleMasterExcel {
 
     String? findBuId(String raw) {
       final q = raw.trim().toLowerCase();
-      if (q.isEmpty) {
-        return master.businessUnits
-            .where((b) => b['is_active'] == true)
-            .firstOrNull?['id'] as String?;
-      }
+      if (q.isEmpty) return null; // Blank BU stays NULL (optional)!
       for (final b in master.businessUnits) {
         final name = (b['name'] ?? '').toString().toLowerCase();
         final code = (b['code'] ?? '').toString().toLowerCase();
@@ -367,26 +309,34 @@ class SimpleMasterExcel {
       return null;
     }
 
+    final seenEmpCodes = <String>{};
     for (final dr in dataRows) {
       final r = dr.vals;
       switch (masterKey) {
         case 'employee':
           final code = cell(r, 0);
           final name = cell(r, 1);
-          final type = cell(r, 2).toLowerCase() == 'contract' ? 'contract' : 'direct';
-          final contrRaw = cell(r, 3);
-          final buId = findBuId(cell(r, 4));
+          final typeRaw = cell(r, 2).trim().toLowerCase();
+          final type = typeRaw == 'direct' ? 'direct' : 'contract';
+          final contrRaw = cell(r, 3).trim();
+          final buRaw = cell(r, 4).trim();
+          final buId = findBuId(buRaw);
           final desig = cell(r, 5);
           if (code.isEmpty || name.isEmpty) {
             errors.add('Row ${dr.rowNo}: Employee Code and Full Name are required.');
             continue;
           }
-          if (buId == null) {
-            errors.add('Row ${dr.rowNo}: Unknown Business Unit "${cell(r, 4)}".');
+          if (!seenEmpCodes.add(code)) {
+            errors.add('Row ${dr.rowNo}: Duplicate Employee Code "$code".');
             continue;
           }
+          if (buRaw.isNotEmpty && buId == null) {
+            errors.add('Row ${dr.rowNo}: Unknown Business Unit "$buRaw".');
+            continue;
+          }
+          // NEVER look up blank contractor strings! Blank stays NULL.
           String? contrId;
-          if (type == 'contract') {
+          if (type == 'contract' && contrRaw.isNotEmpty) {
             final q = contrRaw.toLowerCase();
             contrId = master.contractors
                 .where((c) =>
@@ -394,7 +344,7 @@ class SimpleMasterExcel {
                     (c['name'] ?? '').toString().toLowerCase() == q)
                 .firstOrNull?['id'] as String?;
             if (contrId == null) {
-              errors.add('Row ${dr.rowNo}: Contractor "$contrRaw" not found.');
+              errors.add('Row ${dr.rowNo}: Contractor "$contrRaw" not found. Leave blank to assign later.');
               continue;
             }
           }
@@ -404,19 +354,19 @@ class SimpleMasterExcel {
             'employment_type': type,
             'contractor_id': contrId,
             'default_bu_id': buId,
-            'designation': desig.isEmpty ? 'Operator' : desig,
+            'designation': desig,
             'is_active': parseActive(cell(r, 6)),
           });
 
         case 'contractor':
           final code = cell(r, 0);
           final name = cell(r, 1);
-          if (code.isEmpty || name.isEmpty) {
-            errors.add('Row ${dr.rowNo}: Contractor Code and Name are required.');
+          if (name.isEmpty) {
+            errors.add('Row ${dr.rowNo}: Contractor Name is required.');
             continue;
           }
           payloads.add({
-            'code': code,
+            if (code.isNotEmpty) 'code': code,
             'name': name,
             'contact_person': cell(r, 2),
             'phone': cell(r, 3),
@@ -552,6 +502,74 @@ class SimpleMasterExcel {
       }
     }
 
+    return (payloads: payloads, errors: errors);
+  }
+
+  static Future<void> pickPreviewAndImport(
+    BuildContext context,
+    WidgetRef ref,
+    String masterKey, {
+    String? displayName,
+  }) async {
+    final spec = _specs[masterKey];
+    if (spec == null) return;
+
+    final picked = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['xlsx', 'csv'],
+    );
+    if (picked.isEmpty) return;
+    final f = picked.first;
+    final bytes = await f.readAsBytes();
+
+    ParsedWorkbook wb;
+    try {
+      if (f.name.toLowerCase().endsWith('.csv')) {
+        wb = XlsxEngine.parseCsv(bytes, sheetName: spec.sheetName);
+      } else {
+        wb = XlsxEngine.parseXlsx(bytes);
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not read file: $e'),
+            backgroundColor: AppColors.red,
+          ),
+        );
+      }
+      return;
+    }
+
+    final master = ref.read(stage3MasterProvider);
+    final res = parseAndValidate(masterKey: masterKey, workbook: wb, master: master);
+    final payloads = res.payloads;
+    final errors = res.errors;
+
+    if (payloads.isEmpty && errors.length == 1 && errors.first.startsWith('The uploaded Excel')) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(errors.first), backgroundColor: AppColors.red),
+        );
+      }
+      return;
+    }
+    if (payloads.isEmpty && errors.length == 1 && errors.first.startsWith('No data rows')) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(errors.first), backgroundColor: AppColors.red),
+        );
+      }
+      return;
+    }
+
+    final isEmployee = masterKey == 'employee';
+    final contrPending = isEmployee
+        ? payloads.where((p) => p['employment_type'] == 'contract' && p['contractor_id'] == null).length
+        : 0;
+    final buAssigned = isEmployee ? payloads.where((p) => p['default_bu_id'] != null).length : 0;
+    final buPending = isEmployee ? payloads.where((p) => p['default_bu_id'] == null).length : 0;
+
     if (!context.mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -571,10 +589,32 @@ class SimpleMasterExcel {
                   runSpacing: 6,
                   children: [
                     Chip(
+                      backgroundColor: AppColors.blueSoft,
+                      label: Text('Total: ${payloads.length + errors.length}',
+                          style: const TextStyle(color: AppColors.blue, fontWeight: FontWeight.w700)),
+                    ),
+                    Chip(
                       backgroundColor: AppColors.greenSoft,
-                      label: Text('Ready to import: ${payloads.length}',
+                      label: Text('Valid: ${payloads.length}',
                           style: const TextStyle(color: AppColors.green, fontWeight: FontWeight.w700)),
                     ),
+                    if (isEmployee) ...[
+                      Chip(
+                        backgroundColor: AppColors.orangeSoft,
+                        label: Text('Contractor Pending: $contrPending',
+                            style: const TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700)),
+                      ),
+                      Chip(
+                        backgroundColor: AppColors.greenSoft,
+                        label: Text('BU Assigned: $buAssigned',
+                            style: const TextStyle(color: AppColors.green, fontWeight: FontWeight.w700)),
+                      ),
+                      Chip(
+                        backgroundColor: AppColors.orangeSoft,
+                        label: Text('BU Pending: $buPending',
+                            style: const TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700)),
+                      ),
+                    ],
                     if (errors.isNotEmpty)
                       Chip(
                         backgroundColor: AppColors.redSoft,

@@ -98,8 +98,8 @@ void main() {
       expect(res.issues.any((i) => i.value.contains('MISSING-99')), isTrue);
     });
 
-    test('contract employee without contractor name is rejected', () {
-      final bad = XlsxEngine.buildWorkbook([
+    test('contract employee without contractor name is allowed and remains unassigned', () {
+      final ok = XlsxEngine.buildWorkbook([
         const ExcelSheetData(
           name: 'Employees',
           columns: [
@@ -117,12 +117,15 @@ void main() {
         ),
       ]);
       final res = FinalSevenSheetExcel.validate(
-        workbook: XlsxEngine.parseXlsx(bad),
+        workbook: XlsxEngine.parseXlsx(ok),
         existing: const Stage3MasterState(),
-        filename: 'bad_emp.xlsx',
+        filename: 'unassigned_contract_emp.xlsx',
       );
-      expect(res.canImport, isFalse);
-      expect(res.issues.first.column, 'Contractor Name');
+      expect(res.canImport, isTrue);
+      expect(res.issues, isEmpty);
+      final emps = (res.payload['employees'] as List).cast<Map<String, dynamic>>();
+      expect(emps.single['contractor_name'], '');
+      expect(emps.single['business_unit'], '');
     });
   });
 

@@ -710,11 +710,23 @@ class Stage3MasterNotifier extends Notifier<Stage3MasterState> {
     }
     try {
       final ctx = _live.ctx;
-      final res = await ctx.transport.postJson(
-        '/rest/v1/rpc/fn_upsert_master_record',
-        body: {'p_master': masterKey, 'p_data': data},
-        headers: ctx.authHeaders(),
-      );
+      final res = masterKey == 'employee'
+          ? await ctx.transport.postJson(
+              '/rest/v1/rpc/fn_upsert_employee_v2',
+              body: {'p_data': data},
+              headers: ctx.authHeaders(),
+            )
+          : masterKey == 'contractor'
+              ? await ctx.transport.postJson(
+                  '/rest/v1/rpc/fn_upsert_contractor_v2',
+                  body: {'p_data': data},
+                  headers: ctx.authHeaders(),
+                )
+              : await ctx.transport.postJson(
+                  '/rest/v1/rpc/fn_upsert_master_record',
+                  body: {'p_master': masterKey, 'p_data': data},
+                  headers: ctx.authHeaders(),
+                );
       if (res.statusCode >= 400) {
         return _extractErr(res.data);
       }
@@ -722,6 +734,43 @@ class Stage3MasterNotifier extends Notifier<Stage3MasterState> {
       return null;
     } catch (e) {
       return e.toString();
+    }
+  }
+
+  /// Bulk update selected employees (contractor, BU, employment type, active/inactive).
+  Future<({String? error, int updatedCount})> bulkUpdateEmployees({
+    required List<String> employeeIds,
+    required String action,
+    String? contractorId,
+    String? businessUnitId,
+    String? employmentType,
+    String? reason,
+  }) async {
+    if (AppConfig.isDemo) {
+      return (error: null, updatedCount: employeeIds.length);
+    }
+    try {
+      final ctx = _live.ctx;
+      final res = await ctx.transport.postJson(
+        '/rest/v1/rpc/fn_bulk_update_employees',
+        body: {
+          'p_employee_ids': employeeIds,
+          'p_action': action,
+          'p_contractor_id': contractorId,
+          'p_business_unit_id': businessUnitId,
+          'p_employment_type': employmentType,
+          'p_reason': reason,
+        },
+        headers: ctx.authHeaders(),
+      );
+      if (res.statusCode >= 400) {
+        return (error: _extractErr(res.data), updatedCount: 0);
+      }
+      final cnt = res.data is Map ? ((res.data['updated_count'] as num?)?.toInt() ?? 0) : 0;
+      await loadAll(force: true);
+      return (error: null, updatedCount: cnt);
+    } catch (e) {
+      return (error: e.toString(), updatedCount: 0);
     }
   }
 

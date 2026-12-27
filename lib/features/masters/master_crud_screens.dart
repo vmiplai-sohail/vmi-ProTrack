@@ -387,7 +387,8 @@ class EmployeeMasterScreen extends ConsumerStatefulWidget {
 }
 
 class _EmployeeMasterScreenState extends ConsumerState<EmployeeMasterScreen> {
-  bool _onlyPinPending = false;
+  String _filterMode = 'all'; // all | pin_pending | contr_pending | bu_assigned | bu_pending
+  final Set<String> _selectedIds = {};
 
   @override
   void initState() {
@@ -403,11 +404,45 @@ class _EmployeeMasterScreenState extends ConsumerState<EmployeeMasterScreen> {
     final pendingPin = m.employees
         .where((e) => e['is_active'] == true && e['has_pin'] == false)
         .length;
-    final list = _onlyPinPending
-        ? m.employees
-            .where((e) => e['is_active'] == true && e['has_pin'] == false)
-            .toList()
-        : m.employees;
+    final pendingContr = m.employees
+        .where((e) =>
+            e['employment_type'] == 'contract' &&
+            (e['contractor_id'] == null ||
+                (e['contractor_id'] ?? '').toString().isEmpty))
+        .length;
+    final buAssigned = m.employees
+        .where((e) =>
+            e['default_bu_id'] != null &&
+            (e['default_bu_id'] ?? '').toString().isNotEmpty)
+        .length;
+    final buPending = m.employees.length - buAssigned;
+
+    final list = switch (_filterMode) {
+      'pin_pending' => m.employees
+          .where((e) => e['is_active'] == true && e['has_pin'] == false)
+          .toList(),
+      'contr_pending' => m.employees
+          .where((e) =>
+              e['employment_type'] == 'contract' &&
+              (e['contractor_id'] == null ||
+                  (e['contractor_id'] ?? '').toString().isEmpty))
+          .toList(),
+      'bu_assigned' => m.employees
+          .where((e) =>
+              e['default_bu_id'] != null &&
+              (e['default_bu_id'] ?? '').toString().isNotEmpty)
+          .toList(),
+      'bu_pending' => m.employees
+          .where((e) =>
+              e['default_bu_id'] == null ||
+              (e['default_bu_id'] ?? '').toString().isEmpty)
+          .toList(),
+      _ => m.employees,
+    };
+
+    final allVisibleIds = list.map((e) => e['id'].toString()).toSet();
+    final allSelected =
+        allVisibleIds.isNotEmpty && allVisibleIds.every(_selectedIds.contains);
 
     return _MasterListScaffold(
       title: 'Employee Master',
@@ -418,20 +453,104 @@ class _EmployeeMasterScreenState extends ConsumerState<EmployeeMasterScreen> {
       onRefresh: () =>
           ref.read(stage3MasterProvider.notifier).loadAll(force: true),
       onAdd: () => _openEmployeeDialog(context, m, null),
-      extraHeader: Wrap(
-        spacing: 10,
-        runSpacing: 8,
+      extraHeader: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ChoiceChip(
-            label: Text('All Employees (${m.employees.length})'),
-            selected: !_onlyPinPending,
-            onSelected: (_) => setState(() => _onlyPinPending = false),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ChoiceChip(
+                label: Text('All (${m.employees.length})'),
+                selected: _filterMode == 'all',
+                onSelected: (_) => setState(() => _filterMode = 'all'),
+              ),
+              ChoiceChip(
+                label: Text('Contractor Pending ($pendingContr)'),
+                selected: _filterMode == 'contr_pending',
+                onSelected: (_) => setState(() => _filterMode = 'contr_pending'),
+              ),
+              ChoiceChip(
+                label: Text('BU Assigned ($buAssigned)'),
+                selected: _filterMode == 'bu_assigned',
+                onSelected: (_) => setState(() => _filterMode = 'bu_assigned'),
+              ),
+              ChoiceChip(
+                label: Text('BU Pending ($buPending)'),
+                selected: _filterMode == 'bu_pending',
+                onSelected: (_) => setState(() => _filterMode = 'bu_pending'),
+              ),
+              ChoiceChip(
+                avatar: const Icon(Icons.pin_outlined, size: 16),
+                label: Text('PIN Pending ($pendingPin)'),
+                selected: _filterMode == 'pin_pending',
+                onSelected: (_) => setState(() => _filterMode = 'pin_pending'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => context.go('/management/masters/contractors'),
+                icon: const Icon(Icons.business_center_outlined, size: 17),
+                label: Text('Contractor Master (${m.contractors.length})'),
+              ),
+            ],
           ),
-          ChoiceChip(
-            avatar: const Icon(Icons.pin_outlined, size: 16),
-            label: Text('PIN Setup Pending ($pendingPin)'),
-            selected: _onlyPinPending,
-            onSelected: (_) => setState(() => _onlyPinPending = true),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: _selectedIds.isEmpty ? AppColors.background : AppColors.blueSoft,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Checkbox(
+                  value: allSelected,
+                  onChanged: (v) => setState(() {
+                    if (v == true) {
+                      _selectedIds.addAll(allVisibleIds);
+                    } else {
+                      _selectedIds.removeAll(allVisibleIds);
+                    }
+                  }),
+                ),
+                Text(
+                  '${_selectedIds.length} selected',
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                ),
+                if (_selectedIds.isNotEmpty) ...[
+                  FilledButton.tonalIcon(
+                    icon: const Icon(Icons.business_center_outlined, size: 16),
+                    label: const Text('Assign Contractor'),
+                    onPressed: () => _openBulkContractorDialog(context, m),
+                  ),
+                  FilledButton.tonalIcon(
+                    icon: const Icon(Icons.factory_outlined, size: 16),
+                    label: const Text('Assign Business Unit'),
+                    onPressed: () => _openBulkBuDialog(context, m),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => _openBulkTypeDialog(context),
+                    child: const Text('Employment Type'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => _runBulk('activate'),
+                    child: const Text('Activate'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => _runBulk('deactivate'),
+                    child: const Text('Deactivate'),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(_selectedIds.clear),
+                    child: const Text('Clear'),
+                  ),
+                ],
+              ],
+            ),
           ),
         ],
       ),
@@ -440,6 +559,7 @@ class _EmployeeMasterScreenState extends ConsumerState<EmployeeMasterScreen> {
           (r['full_name'] ?? '').toString().toLowerCase().contains(q) ||
           (r['designation'] ?? '').toString().toLowerCase().contains(q),
       columns: const [
+        DataColumn(label: Text('Sel')),
         DataColumn(label: Text('Code')),
         DataColumn(label: Text('Name')),
         DataColumn(label: Text('Type')),
@@ -450,16 +570,31 @@ class _EmployeeMasterScreenState extends ConsumerState<EmployeeMasterScreen> {
         DataColumn(label: Text('Actions')),
       ],
       rowBuilder: (r) {
+        final eid = (r['id'] ?? '').toString();
         final isActive = r['is_active'] != false;
         final hasPin = r['has_pin'] == true;
         final isContract = r['employment_type'] == 'contract';
+        final hasContr = r['contractor_id'] != null &&
+            r['contractor_id'].toString().isNotEmpty;
         return DataRow(cells: [
+          DataCell(Checkbox(
+            value: _selectedIds.contains(eid),
+            onChanged: (v) => setState(() {
+              if (v == true) {
+                _selectedIds.add(eid);
+              } else {
+                _selectedIds.remove(eid);
+              }
+            }),
+          )),
           DataCell(Text((r['employee_code'] ?? '').toString(),
               style: const TextStyle(fontWeight: FontWeight.w700))),
           DataCell(Text((r['full_name'] ?? '').toString())),
           DataCell(Text(isContract ? 'Contract' : 'Direct')),
           DataCell(Text(isContract
-              ? m.contractorNameById(r['contractor_id'] as String?)
+              ? (hasContr
+                  ? m.contractorNameById(r['contractor_id'] as String?)
+                  : 'Unassigned')
               : '—')),
           DataCell(Text((r['default_bu_id'] == null || (r['default_bu_id'] as String).isEmpty)
               ? 'Not Assigned'
@@ -639,13 +774,19 @@ class _EmployeeMasterScreenState extends ConsumerState<EmployeeMasterScreen> {
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String?>(
                       initialValue: contractorId,
-                      decoration: const InputDecoration(labelText: 'Contractor *'),
-                      items: m.contractors
-                          .map((c) => DropdownMenuItem<String?>(
-                                value: c['id'] as String,
-                                child: Text('${c['code']} — ${c['name']}'),
-                              ))
-                          .toList(),
+                      decoration: const InputDecoration(
+                        labelText: 'Contractor (Optional — assign later)',
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Unassigned (assign later)'),
+                        ),
+                        ...m.contractors.map((c) => DropdownMenuItem<String?>(
+                              value: c['id'] as String,
+                              child: Text('${c['code']} — ${c['name']}'),
+                            )),
+                      ],
                       onChanged: (v) => setD(() => contractorId = v),
                     ),
                   ],
@@ -919,6 +1060,204 @@ class _EmployeeMasterScreenState extends ConsumerState<EmployeeMasterScreen> {
       ),
     );
   }
+
+  Future<void> _runBulk(
+    String action, {
+    String? contractorId,
+    String? businessUnitId,
+    String? employmentType,
+    String? reason,
+  }) async {
+    final ids = _selectedIds.toList();
+    if (ids.isEmpty) return;
+    final res = await ref.read(stage3MasterProvider.notifier).bulkUpdateEmployees(
+          employeeIds: ids,
+          action: action,
+          contractorId: contractorId,
+          businessUnitId: businessUnitId,
+          employmentType: employmentType,
+          reason: reason,
+        );
+    if (!mounted) return;
+    if (res.error == null) setState(_selectedIds.clear);
+    _toast(
+      context,
+      res.error ?? 'Updated ${res.updatedCount} employee(s).',
+      isError: res.error != null,
+    );
+  }
+
+  void _openBulkContractorDialog(BuildContext context, Stage3MasterState m) {
+    String? selectedContrId = m.contractors.firstOrNull?['id'] as String?;
+    final newNameCtrl = TextEditingController();
+    final reasonCtrl = TextEditingController(text: 'Bulk contractor assignment');
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text('Assign Contractor (${_selectedIds.length} employees)'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (m.contractors.isNotEmpty)
+                    DropdownButtonFormField<String?>(
+                      initialValue: selectedContrId,
+                      decoration: const InputDecoration(labelText: 'Select Contractor'),
+                      items: m.contractors
+                          .map((c) => DropdownMenuItem<String?>(
+                                value: c['id'] as String,
+                                child: Text('${c['code']} — ${c['name']}'),
+                              ))
+                          .toList(),
+                      onChanged: (v) => setD(() => selectedContrId = v),
+                    ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: newNameCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Or create new contractor name',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.tonal(
+                        onPressed: () async {
+                          final cname = newNameCtrl.text.trim();
+                          if (cname.isEmpty) return;
+                          final err = await ref.read(stage3MasterProvider.notifier).upsertMaster(
+                                'contractor',
+                                {'name': cname, 'is_active': true},
+                              );
+                          if (err != null) {
+                            if (ctx.mounted) _toast(ctx, err, isError: true);
+                            return;
+                          }
+                          final latest = ref.read(stage3MasterProvider).contractors;
+                          final added = latest.where((c) => (c['name'] ?? '').toString().toLowerCase() == cname.toLowerCase()).firstOrNull;
+                          if (ctx.mounted) {
+                            Navigator.pop(ctx);
+                            if (added != null) {
+                              await _runBulk('assign_contractor', contractorId: added['id'] as String, reason: reasonCtrl.text.trim());
+                            }
+                          }
+                        },
+                        child: const Text('Add & Assign'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: reasonCtrl,
+                    decoration: const InputDecoration(labelText: 'Audit Reason'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: selectedContrId == null
+                  ? null
+                  : () {
+                      Navigator.pop(ctx);
+                      _runBulk('assign_contractor', contractorId: selectedContrId, reason: reasonCtrl.text.trim());
+                    },
+              child: const Text('Assign Selected'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openBulkBuDialog(BuildContext context, Stage3MasterState m) {
+    String? buId = m.businessUnits.where((b) => b['is_active'] == true).firstOrNull?['id'] as String?;
+    final reasonCtrl = TextEditingController(text: 'Bulk business unit assignment');
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text('Assign Business Unit (${_selectedIds.length} employees)'),
+          content: SizedBox(
+            width: 400,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String?>(
+                  initialValue: buId,
+                  decoration: const InputDecoration(labelText: 'Select Business Unit'),
+                  items: m.businessUnits
+                      .map((b) => DropdownMenuItem<String?>(
+                            value: b['id'] as String,
+                            child: Text('${b['name']} (${b['is_active'] == true ? 'Active' : 'Inactive'})'),
+                          ))
+                      .toList(),
+                  onChanged: (v) => setD(() => buId = v),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: reasonCtrl,
+                  decoration: const InputDecoration(labelText: 'Audit Reason'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: buId == null
+                  ? null
+                  : () {
+                      Navigator.pop(ctx);
+                      _runBulk('assign_bu', businessUnitId: buId, reason: reasonCtrl.text.trim());
+                    },
+              child: const Text('Assign BU'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openBulkTypeDialog(BuildContext context) {
+    var nextType = 'contract';
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text('Change Employment Type (${_selectedIds.length} employees)'),
+          content: DropdownButtonFormField<String>(
+            initialValue: nextType,
+            decoration: const InputDecoration(labelText: 'Employment Type'),
+            items: const [
+              DropdownMenuItem(value: 'contract', child: Text('Contract')),
+              DropdownMenuItem(value: 'direct', child: Text('Direct')),
+            ],
+            onChanged: (v) => setD(() => nextType = v ?? 'contract'),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _runBulk('change_employment_type', employmentType: nextType);
+              },
+              child: const Text('Apply'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -1005,7 +1344,13 @@ class ContractorMasterScreen extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(controller: code, decoration: const InputDecoration(labelText: 'Contractor Code *')),
+                TextField(
+                  controller: code,
+                  decoration: const InputDecoration(
+                    labelText: 'Contractor Code (leave blank to auto-generate)',
+                    hintText: 'Auto: CONT-001, CONT-002...',
+                  ),
+                ),
                 const SizedBox(height: 8),
                 TextField(controller: name, decoration: const InputDecoration(labelText: 'Contractor Name *')),
                 const SizedBox(height: 8),
@@ -1022,9 +1367,13 @@ class ContractorMasterScreen extends ConsumerWidget {
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
             FilledButton(
               onPressed: () async {
+                if (name.text.trim().isEmpty) {
+                  _toast(ctx, 'Contractor Name is required.', isError: true);
+                  return;
+                }
                 final err = await ref.read(stage3MasterProvider.notifier).upsertMaster('contractor', {
                   if (ex != null) 'id': ex['id'],
-                  'code': code.text.trim(),
+                  if (code.text.trim().isNotEmpty) 'code': code.text.trim(),
                   'name': name.text.trim(),
                   'contact_person': person.text.trim(),
                   'phone': phone.text.trim(),

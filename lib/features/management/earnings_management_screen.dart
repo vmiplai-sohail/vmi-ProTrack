@@ -141,15 +141,20 @@ class _EarningsManagementScreenState
 
     if (rawLedger.isNotEmpty) {
       return rawLedger.map((r) {
-        final cname = r['contractor_name']?.toString() ?? '';
+        final cname = r['contractor_name']?.toString().trim() ?? '';
+        final empType = (r['employment_type']?.toString() ?? 'direct')
+            .toLowerCase();
         return _LedgerEntry(
           jobCode: r['job_code']?.toString() ?? '',
           shiftDate: r['shift_date']?.toString() ?? '',
           buName: buName(r['business_unit_id']?.toString() ?? ''),
           employeeLabel: '${r['employee_code']} — ${r['employee_name']}',
-          employmentType: (r['employment_type']?.toString() ?? 'direct')
-              .toLowerCase(),
-          contractorName: cname.isEmpty ? 'Direct (VMIPL)' : cname,
+          employmentType: empType,
+          contractorName: cname.isNotEmpty
+              ? cname
+              : (empType == 'contract'
+                  ? 'Unassigned Contractor'
+                  : 'Direct (VMIPL)'),
           customerName: r['customer_name']?.toString() ?? 'Customer',
           partLabel: '${r['part_number']} — ${r['part_name']}',
           operationName: r['operation_name']?.toString() ?? '',
