@@ -19,6 +19,7 @@ import '../demo/demo_state.dart';
 import '../repositories/repository_providers.dart';
 import '../repositories/supabase_repositories.dart';
 import 'kiosk_storage.dart';
+import 'recovery_callback.dart';
 
 const _uuid = Uuid();
 
@@ -295,9 +296,11 @@ class LiveBackendService {
     _employeeSessionId = null;
   }
 
-  Future<void> requestPasswordReset(String email) async {
+  Future<void> requestPasswordReset(String email, {String? redirectTo}) async {
+    final target = redirectTo ?? resolvePasswordResetRedirectUrl();
+    final encoded = Uri.encodeQueryComponent(target);
     final res = await _ctx.transport.postJson(
-      '/auth/v1/recover',
+      '/auth/v1/recover?redirect_to=$encoded',
       body: {'email': email.trim()},
       headers: {
         'apikey': _ctx.config.supabaseAnonKey,
@@ -307,6 +310,103 @@ class LiveBackendService {
     if (res.statusCode >= 400) {
       throw Exception('Password recovery failed (HTTP ${res.statusCode}).');
     }
+  }
+
+  /// Validates an incoming recovery callback strictly in memory (no storage!).
+  Future<({String accessToken, String? email})> verifyRecoveryCallback(
+    RecoveryCallbackData cb,
+  ) async {
+    if (cb.kind == RecoveryCallbackKind.implicitToken &&
+        cb.accessToken != null &&
+        cb.accessToken!.isNotEmpty) {
+      final res = await _ctx.transport.getJson(
+        '/auth/v1/user',
+        headers: {
+          'apikey': _ctx.config.supabaseAnonKey,
+          'Authorization': 'Bearer ${cb.accessToken}',
+        },
+      );
+      if (res.statusCode >= 400) {
+        throw Exception(
+          'This password reset link has expired or has already been used. Please request a new reset link below.',
+        );
+      }
+      final email = res.data is Map ? (res.data['email'] as String?) : null;
+      return (accessToken: cb.accessToken!, email: email);
+    }
+
+    if (cb.kind == RecoveryCallbackKind.tokenHash &&
+        cb.tokenHash != null &&
+        cb.tokenHash!.isNotEmpty) {
+      final res = await _ctx.transport.postJson(
+        '/auth/v1/verify',
+        body: {
+          'token_hash': cb.tokenHash,
+          'type': 'recovery',
+        },
+        headers: {
+          'apikey': _ctx.config.supabaseAnonKey,
+          'Content-Type': 'application/json',
+        },
+      );
+      if (res.statusCode >= 400 ||
+          res.data is! Map ||
+          res.data['access_token'] is! String) {
+        throw Exception(
+          'This password reset link is invalid, expired, or has already been used. Please request a new reset link below.',
+        );
+      }
+      final tok = res.data['access_token'] as String;
+      final user = res.data['user'];
+      final email = user is Map ? (user['email'] as String?) : null;
+      return (accessToken: tok, email: email);
+    }
+
+    throw Exception(cb.friendlyErrorMessage);
+  }
+
+  /// Updates the user's password via the verified recovery token, then
+  /// immediately terminates the recovery session on Supabase Auth.
+  Future<void> updatePasswordWithRecoveryToken({
+    required String accessToken,
+    required String newPassword,
+  }) async {
+    final uri = Uri.parse('${_ctx.config.supabaseUrl}/auth/v1/user');
+    final raw = await http.put(
+      uri,
+      headers: {
+        'apikey': _ctx.config.supabaseAnonKey,
+        'Authorization': 'Bearer $accessToken',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({'password': newPassword}),
+    );
+    if (raw.statusCode >= 400) {
+      await terminateRecoverySession(accessToken);
+      if (raw.statusCode == 422) {
+        throw Exception(
+          'Please choose a stronger password (minimum 8 characters, different from your previous password).',
+        );
+      }
+      throw Exception(
+        'Could not update password. Your reset link may have expired — please request a new one.',
+      );
+    }
+    await terminateRecoverySession(accessToken);
+  }
+
+  Future<void> terminateRecoverySession(String accessToken) async {
+    try {
+      await _ctx.transport.postJson(
+        '/auth/v1/logout',
+        body: const {},
+        headers: {
+          'apikey': _ctx.config.supabaseAnonKey,
+          'Authorization': 'Bearer $accessToken',
+          'Content-Type': 'application/json',
+        },
+      );
+    } catch (_) {}
   }
 
   static FpiStatus _parseFpi(String? s) => switch (s) {

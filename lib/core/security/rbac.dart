@@ -399,6 +399,7 @@ class RouteAccessGuard {
     '/',
     '/employee/login',
     '/management/login',
+    '/reset-password',
   };
 
   /// Returns null if allowed, or the redirect path if denied.

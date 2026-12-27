@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../data/demo/demo_state.dart';
+import '../../features/auth/password_recovery_state.dart';
+import '../../features/auth/reset_password_screen.dart';
 import '../../features/auth/vmi_login_screen.dart';
 import '../../features/employee/employee_dashboard_screen.dart';
 import '../../features/employee/employee_workflow_screens.dart';
@@ -36,17 +38,26 @@ class _SessionRefreshNotifier extends ChangeNotifier {
       demoAppProvider.select((s) => s.sessionEpoch),
       (_, _) => notifyListeners(),
     );
+    ref.listen<bool>(
+      passwordRecoveryProvider.select((s) => s.isActive),
+      (_, _) => notifyListeners(),
+    );
   }
 }
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final refresh = _SessionRefreshNotifier(ref);
   ref.onDispose(refresh.dispose);
+  final initialRecoveryActive = ref.read(passwordRecoveryProvider).isActive;
 
   return GoRouter(
-    initialLocation: '/',
+    initialLocation: initialRecoveryActive ? '/reset-password' : '/',
     refreshListenable: refresh,
     redirect: (_, state) {
+      final recoveryActive = ref.read(passwordRecoveryProvider).isActive;
+      if (recoveryActive) {
+        return state.uri.path == '/reset-password' ? null : '/reset-password';
+      }
       final session = ref.read(demoAppProvider).session;
       return RouteAccessGuard.evaluate(
         session: session,
@@ -57,6 +68,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/',
         builder: (_, _) => const VmiUnifiedLoginScreen(),
+      ),
+      GoRoute(
+        path: '/reset-password',
+        builder: (_, _) => const ResetPasswordScreen(),
       ),
       // ------------------ Employee Tablet Portal ------------------
       GoRoute(
