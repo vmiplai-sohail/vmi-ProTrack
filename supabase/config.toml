@@ -1,0 +1,51 @@
+# VMIPL ProTrack — Local Supabase Configuration (Placeholders Only)
+project_id = "vmipl-protrack-local"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 15
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+site_url = "http://localhost:8080"
+enable_signup = false # NO public management registration!
+
+[auth.email]
+enabled = false
+double_confirm_changes = true
+enable_confirmations = true
+
+[functions.employee-pin-auth]
+verify_jwt = false
+
+[functions.device-enroll]
+verify_jwt = false
+
+[functions.admin-reset-pin]
+verify_jwt = true
+
+[storage]
+enabled = true
+file_size_limit = "25MiB"
+
+# Private document buckets (signed URLs only; zero photography buckets in Phase 1)
+[storage.buckets.engineering-drawings]
+public = false
+file_size_limit = "25MiB"
+allowed_mime_types = ["application/pdf", "image/png", "image/jpeg"]
+
+[storage.buckets.sop-documents]
+public = false
+file_size_limit = "25MiB"
+allowed_mime_types = ["application/pdf"]
