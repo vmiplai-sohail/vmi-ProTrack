@@ -78,6 +78,14 @@ class FinalSevenSheetExcel {
     'Powder Business Unit',
     'Machining Business Unit',
   ];
+  static const List<String> _mgmtBuAccessList = [
+    'All Plant Locations',
+    'Cutting Business Unit',
+    'Fabrication Business Unit',
+    'Bending Business Unit',
+    'Powder Business Unit',
+    'Machining Business Unit',
+  ];
   static const List<String> _statusList = ['Active', 'Inactive'];
   static const List<String> _empTypeList = ['Direct', 'Contract'];
   static const List<String> _inspTypeList = ['Numerical', 'Visual OK/NG'];
@@ -101,7 +109,7 @@ class FinalSevenSheetExcel {
           columns: const [
             ExcelColumnSpec(header: 'Employee Code', key: 'employee_code', kind: ExcelColKind.mandatory, width: 16),
             ExcelColumnSpec(header: 'Employee Name', key: 'employee_name', kind: ExcelColKind.mandatory, width: 24),
-            ExcelColumnSpec(header: 'Business Unit', key: 'business_unit', kind: ExcelColKind.mandatory, width: 26, dropdownValues: _buList),
+            ExcelColumnSpec(header: 'Business Unit', key: 'business_unit', kind: ExcelColKind.optional, width: 28, dropdownValues: _buList),
             ExcelColumnSpec(header: 'Employment Type', key: 'employment_type', kind: ExcelColKind.mandatory, width: 18, dropdownValues: _empTypeList),
             ExcelColumnSpec(header: 'Contractor Name', key: 'contractor_name', width: 24),
             ExcelColumnSpec(header: 'Status', key: 'status', kind: ExcelColKind.mandatory, width: 14, dropdownValues: _statusList),
@@ -115,7 +123,7 @@ class FinalSevenSheetExcel {
           columns: const [
             ExcelColumnSpec(header: 'Machine Code', key: 'machine_code', kind: ExcelColKind.mandatory, width: 16),
             ExcelColumnSpec(header: 'Machine Name', key: 'machine_name', kind: ExcelColKind.mandatory, width: 26),
-            ExcelColumnSpec(header: 'Business Unit', key: 'business_unit', kind: ExcelColKind.mandatory, width: 26, dropdownValues: _buList),
+            ExcelColumnSpec(header: 'Business Unit', key: 'business_unit', kind: ExcelColKind.optional, width: 28, dropdownValues: _buList),
             ExcelColumnSpec(header: 'Status', key: 'status', kind: ExcelColKind.mandatory, width: 14, dropdownValues: _statusList),
           ],
           rows: rowsBySheet[sMachines] ?? const [],
@@ -128,7 +136,7 @@ class FinalSevenSheetExcel {
             ExcelColumnSpec(header: 'Customer Name', key: 'customer_name', kind: ExcelColKind.mandatory, width: 24),
             ExcelColumnSpec(header: 'Part Number', key: 'part_number', kind: ExcelColKind.mandatory, width: 20),
             ExcelColumnSpec(header: 'Part Name', key: 'part_name', kind: ExcelColKind.mandatory, width: 28),
-            ExcelColumnSpec(header: 'Business Unit', key: 'business_unit', kind: ExcelColKind.mandatory, width: 26, dropdownValues: _buList),
+            ExcelColumnSpec(header: 'Business Unit', key: 'business_unit', kind: ExcelColKind.optional, width: 28, dropdownValues: _buList),
             ExcelColumnSpec(header: 'Drawing Number', key: 'drawing_number', width: 18),
             ExcelColumnSpec(header: 'Drawing Revision', key: 'drawing_revision', width: 16),
             ExcelColumnSpec(header: 'Drawing File Name', key: 'drawing_filename', width: 24),
@@ -145,10 +153,10 @@ class FinalSevenSheetExcel {
           name: sOpsRates,
           columns: const [
             ExcelColumnSpec(header: 'Part Number', key: 'part_number', kind: ExcelColKind.mandatory, width: 20),
-            ExcelColumnSpec(header: 'Business Unit', key: 'business_unit', kind: ExcelColKind.mandatory, width: 26, dropdownValues: _buList),
+            ExcelColumnSpec(header: 'Business Unit', key: 'business_unit', kind: ExcelColKind.optional, width: 28, dropdownValues: _buList),
             ExcelColumnSpec(header: 'Operation Name', key: 'operation_name', kind: ExcelColKind.mandatory, width: 26),
             ExcelColumnSpec(header: 'Operation Sequence', key: 'sequence_no', width: 18, isNumeric: true),
-            ExcelColumnSpec(header: 'Eligible Machine Code', key: 'machine_code', width: 22),
+            ExcelColumnSpec(header: 'Eligible Machine Codes', key: 'machine_code', width: 28),
             ExcelColumnSpec(header: 'Piece Rate', key: 'rate_per_piece', kind: ExcelColKind.mandatory, width: 14, isNumeric: true),
             ExcelColumnSpec(header: 'Effective From', key: 'effective_from', width: 16),
             ExcelColumnSpec(header: 'Status', key: 'status', kind: ExcelColKind.mandatory, width: 14, dropdownValues: _statusList),
@@ -184,7 +192,7 @@ class FinalSevenSheetExcel {
             ExcelColumnSpec(header: 'Full Name', key: 'full_name', kind: ExcelColKind.mandatory, width: 24),
             ExcelColumnSpec(header: 'Username', key: 'username', kind: ExcelColKind.mandatory, width: 18),
             ExcelColumnSpec(header: 'Role', key: 'role', kind: ExcelColKind.mandatory, width: 24, dropdownValues: _roleList),
-            ExcelColumnSpec(header: 'Business Unit', key: 'business_unit', width: 26, dropdownValues: _buList),
+            ExcelColumnSpec(header: 'Business Unit Access', key: 'business_unit', width: 28, dropdownValues: _mgmtBuAccessList),
             ExcelColumnSpec(header: 'Email', key: 'email', width: 28),
             ExcelColumnSpec(header: 'Status', key: 'status', kind: ExcelColKind.mandatory, width: 14, dropdownValues: _statusList),
           ],
@@ -197,7 +205,7 @@ class FinalSevenSheetExcel {
           columns: const [
             ExcelColumnSpec(header: 'Reason Name', key: 'reason_text', kind: ExcelColKind.mandatory, width: 32),
             ExcelColumnSpec(header: 'Category', key: 'category', width: 18, dropdownValues: ['Dimensional', 'Surface', 'Material', 'Visual', 'Setup']),
-            ExcelColumnSpec(header: 'Business Unit', key: 'business_unit', width: 26, dropdownValues: _buList),
+            ExcelColumnSpec(header: 'Business Unit Access', key: 'business_unit', width: 28, dropdownValues: _mgmtBuAccessList),
             ExcelColumnSpec(header: 'Status', key: 'status', kind: ExcelColKind.mandatory, width: 14, dropdownValues: _statusList),
           ],
           rows: rowsBySheet[sRejReasons] ?? const [],
@@ -221,16 +229,18 @@ class FinalSevenSheetExcel {
             sEmployees: [
               ['901', 'Sample Operator One', 'Machining Business Unit', 'Direct', '', 'Active'],
               ['902', 'Sample Operator Two', 'Machining Business Unit', 'Contract', 'Sahyadri Sample Workforce', 'Active'],
+              ['903', 'Sample Unassigned Operator', '', 'Direct', '', 'Active'],
             ],
             sMachines: [
               ['CNC-S01', 'CNC Turning Center S01', 'Machining Business Unit', 'Active'],
+              ['CNC-S02', 'CNC Turning Center S02', 'Machining Business Unit', 'Active'],
               ['VMC-S01', 'VMC Center S01', 'Machining Business Unit', 'Active'],
             ],
             sParts: [
               ['Sample OEM Pvt. Ltd.', 'VM-SMP-01', 'Sample Flange Housing', 'Machining Business Unit', 'DRG-SMP-01', 'R01', 'VM-SMP-01_R01.pdf', 'EN8', '12.5', '1.85', 'Active'],
             ],
             sOpsRates: [
-              ['VM-SMP-01', 'Machining Business Unit', 'CNC Turning', '10', 'CNC-S01', '4.50', '2026-12-26', 'Active'],
+              ['VM-SMP-01', 'Machining Business Unit', 'CNC Turning', '10', 'CNC-S01,CNC-S02', '4.50', '2026-12-26', 'Active'],
               ['VM-SMP-01', 'Machining Business Unit', 'VMC Drilling', '20', 'VMC-S01', '6.00', '2026-12-26', 'Active'],
             ],
             sFpi: [
@@ -238,7 +248,7 @@ class FinalSevenSheetExcel {
               ['VM-SMP-01', 'R01', 'CNC Turning', '2', 'Surface Finish', 'Visual OK/NG', '', '', '', 'Visual', 'Yes', '2', 'Active'],
             ],
             sMgmtUsers: [
-              ['Sample Inspector', 'sample_inspector', 'In-Process Inspection', 'Machining Business Unit', '', 'Active'],
+              ['Sample Inspector', 'sample_inspector', 'In-Process Inspection', 'All Plant Locations', '', 'Active'],
             ],
             sRejReasons: [
               ['Dimension Variation', 'Dimensional', 'Machining Business Unit', 'Active'],
@@ -414,17 +424,52 @@ class FinalSevenSheetExcel {
     for (final r in rowsOf(sEmployees)) {
       final code = col(r.vals, 0);
       final name = col(r.vals, 1);
-      final bu = col(r.vals, 2);
-      if (code.isEmpty || name.isEmpty || !knownBus.contains(bu.toLowerCase())) {
+      final buRaw = col(r.vals, 2);
+      final empType = col(r.vals, 3).isEmpty ? 'Direct' : col(r.vals, 3);
+      final contractorName = col(r.vals, 4);
+      if (code.isEmpty || name.isEmpty) {
         issues.add(SevenSheetIssue(
           sheet: sEmployees,
           row: r.rowNo,
-          column: code.isEmpty ? 'Employee Code' : (name.isEmpty ? 'Employee Name' : 'Business Unit'),
-          value: bu,
-          problem: 'Missing or invalid mandatory field.',
-          fix: 'Enter Employee Code, Name, and select one of the 5 approved Business Units.',
+          column: code.isEmpty ? 'Employee Code' : 'Employee Name',
+          value: code,
+          problem: 'Missing mandatory field.',
+          fix: 'Enter Employee Code and Employee Name (Business Unit is optional).',
         ));
         continue;
+      }
+      if (empType.toLowerCase() == 'contract' && contractorName.isEmpty) {
+        issues.add(SevenSheetIssue(
+          sheet: sEmployees,
+          row: r.rowNo,
+          column: 'Contractor Name',
+          value: contractorName,
+          problem: 'Contractor Name is mandatory for Contract employees.',
+          fix: 'Enter Contractor Name or change Employment Type to Direct.',
+        ));
+        continue;
+      }
+      // Business Unit is OPTIONAL and supports comma-separated multi-BU!
+      if (buRaw.isNotEmpty) {
+        final buParts = buRaw.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+        var badBu = '';
+        for (final bp in buParts) {
+          if (!knownBus.contains(bp.toLowerCase())) {
+            badBu = bp;
+            break;
+          }
+        }
+        if (badBu.isNotEmpty) {
+          issues.add(SevenSheetIssue(
+            sheet: sEmployees,
+            row: r.rowNo,
+            column: 'Business Unit',
+            value: badBu,
+            problem: 'Unknown Business Unit name.',
+            fix: 'Leave blank or use comma-separated names from the 5 approved Business Units.',
+          ));
+          continue;
+        }
       }
       if (!seenEmp.add(code)) {
         dupCnt++;
@@ -446,9 +491,9 @@ class FinalSevenSheetExcel {
       outEmp.add({
         'employee_code': code,
         'employee_name': name,
-        'business_unit': bu,
-        'category': col(r.vals, 3).isEmpty ? 'Direct' : col(r.vals, 3),
-        'contractor_name': col(r.vals, 4),
+        'business_unit': buRaw,
+        'category': empType,
+        'contractor_name': contractorName,
         'status': col(r.vals, 5).isEmpty ? 'Active' : col(r.vals, 5),
       });
     }
@@ -558,16 +603,21 @@ class FinalSevenSheetExcel {
         ));
         continue;
       }
-      if (mach.isNotEmpty && !validMachs.contains(mach.toLowerCase())) {
-        issues.add(SevenSheetIssue(
-          sheet: sOpsRates,
-          row: r.rowNo,
-          column: 'Eligible Machine Code',
-          value: mach,
-          problem: 'Machine code not found.',
-          fix: 'Add machine in Machines sheet or leave blank.',
-        ));
-        continue;
+      // Validate comma-separated Eligible Machine Codes individually!
+      if (mach.isNotEmpty) {
+        final machCodes = mach.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+        final badCodes = machCodes.where((mc) => !validMachs.contains(mc.toLowerCase())).toList();
+        if (badCodes.isNotEmpty) {
+          issues.add(SevenSheetIssue(
+            sheet: sOpsRates,
+            row: r.rowNo,
+            column: 'Eligible Machine Codes',
+            value: badCodes.join(', '),
+            problem: 'Machine code(s) not found in Machines sheet or DB.',
+            fix: 'Add missing machine(s) in Machines sheet or separate valid codes with commas (e.g. CNC-01,CNC-02).',
+          ));
+          continue;
+        }
       }
       if (validPartOps.add('$pn|${opName.toLowerCase()}')) {
         newCnt++;
@@ -632,7 +682,32 @@ class FinalSevenSheetExcel {
       });
     }
 
-    final totalRows = outEmp.length + outMach.length + outParts.length + outOps.length + outFpi.length;
+    final outRej = <Map<String, dynamic>>[];
+    for (final r in rowsOf(sRejReasons)) {
+      final reasonText = col(r.vals, 0);
+      final buRaw = col(r.vals, 2);
+      if (reasonText.isEmpty) continue;
+      if (buRaw.isNotEmpty && !knownBus.contains(buRaw.toLowerCase())) {
+        issues.add(SevenSheetIssue(
+          sheet: sRejReasons,
+          row: r.rowNo,
+          column: 'Business Unit',
+          value: buRaw,
+          problem: 'Unknown Business Unit.',
+          fix: 'Leave blank for company-wide or pick one of the 5 approved Business Units.',
+        ));
+        continue;
+      }
+      newCnt++;
+      outRej.add({
+        'reason_text': reasonText,
+        'category': col(r.vals, 1),
+        'business_unit': buRaw,
+        'status': col(r.vals, 3).isEmpty ? 'Active' : col(r.vals, 3),
+      });
+    }
+
+    final totalRows = outEmp.length + outMach.length + outParts.length + outOps.length + outFpi.length + outRej.length;
     return SevenSheetValidationResult(
       newCount: newCnt,
       updatedCount: updCnt,
@@ -641,7 +716,7 @@ class FinalSevenSheetExcel {
       issues: issues,
       payload: {
         'filename': filename,
-        'workbook_version': '3.0-7sheet',
+        'workbook_version': '3.1-7sheet',
         'worksheets_processed': [
           sEmployees, sMachines, sParts, sOpsRates, sFpi, sMgmtUsers, sRejReasons,
         ],
@@ -651,6 +726,7 @@ class FinalSevenSheetExcel {
         'parts': outParts,
         'operations_rates': outOps,
         'fpi_rows': outFpi,
+        'rejection_reasons': outRej,
       },
     );
   }

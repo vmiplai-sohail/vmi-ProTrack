@@ -950,6 +950,288 @@ class Stage3MasterNotifier extends Notifier<Stage3MasterState> {
     }
   }
 
+  /// Commit a validated 7-sheet Master Workbook atomically via migration 021 RPC!
+  Future<({String? error, Map<String, dynamic>? result})> commitSevenSheetWorkbook(
+    Map<String, dynamic> payload,
+  ) async {
+    if (AppConfig.isDemo) {
+      return (error: null, result: {'status': 'ok', 'new_count': 0, 'updated_count': 0});
+    }
+    try {
+      final ctx = _live.ctx;
+      final res = await ctx.transport.postJson(
+        '/rest/v1/rpc/fn_import_seven_sheet_master',
+        body: {'p_payload': payload},
+        headers: ctx.authHeaders(),
+      );
+      if (res.statusCode >= 400) {
+        return (error: _extractErr(res.data), result: null);
+      }
+      await loadAll(force: true);
+      return (error: null, result: Map<String, dynamic>.from(res.data as Map));
+    } catch (e) {
+      return (error: e.toString(), result: null);
+    }
+  }
+
+  /// Assign 0, 1, or multiple Business Units to an employee (effective-dated!).
+  Future<String?> assignEmployeeBusinessUnits({
+    required String employeeId,
+    required List<String> businessUnitIds,
+    String? defaultBuId,
+    String? reason,
+  }) async {
+    if (AppConfig.isDemo) return null;
+    try {
+      final ctx = _live.ctx;
+      final res = await ctx.transport.postJson(
+        '/rest/v1/rpc/fn_assign_employee_business_units',
+        body: {
+          'p_employee_id': employeeId,
+          'p_business_unit_ids': businessUnitIds,
+          'p_default_bu_id': defaultBuId,
+          'p_reason': reason,
+        },
+        headers: ctx.authHeaders(),
+      );
+      if (res.statusCode >= 400) return _extractErr(res.data);
+      await loadAll(force: true);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  /// Fetch effective-dated Business Unit transfer history for an employee.
+  Future<List<Map<String, dynamic>>> getEmployeeBuAssignments(
+    String employeeId,
+  ) async {
+    if (AppConfig.isDemo) return const [];
+    try {
+      final ctx = _live.ctx;
+      final res = await ctx.transport.postJson(
+        '/rest/v1/rpc/fn_get_employee_bu_assignments',
+        body: {'p_employee_id': employeeId},
+        headers: ctx.authHeaders(),
+      );
+      if (res.statusCode >= 400 || res.data is! List) return const [];
+      return List<Map<String, dynamic>>.from(res.data as List);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Upload compressed employee photo (<= 150 KB WebP/JPEG) to private
+  /// `employee-photos` bucket and remove any previous photo blob cleanly.
+  Future<String?> uploadEmployeePhoto({
+    required String employeeId,
+    required Uint8List bytes,
+    required String mimeType,
+    required String extension,
+  }) async {
+    if (AppConfig.isDemo) return null;
+    try {
+      final ctx = _live.ctx;
+      final path = '$employeeId/profile_${DateTime.now().millisecondsSinceEpoch}.$extension';
+      final uploadUri = Uri.parse(
+        '${ctx.config.supabaseUrl}/storage/v1/object/employee-photos/$path',
+      );
+      final up = await http.post(
+        uploadUri,
+        headers: {
+          ...ctx.authHeaders(),
+          'Content-Type': mimeType,
+          'x-upsert': 'true',
+        },
+        body: bytes,
+      );
+      if (up.statusCode >= 400) {
+        return 'Photo upload failed (HTTP ${up.statusCode}).';
+      }
+      final rpc = await ctx.transport.postJson(
+        '/rest/v1/rpc/fn_set_employee_photo',
+        body: {
+          'p_employee_id': employeeId,
+          'p_storage_path': path,
+          'p_reason': 'Uploaded via Employee Master',
+        },
+        headers: ctx.authHeaders(),
+      );
+      if (rpc.statusCode >= 400) return _extractErr(rpc.data);
+      final prevPath = rpc.data is Map ? (rpc.data['previous_path'] as String?) : null;
+      if (prevPath != null && prevPath.isNotEmpty && prevPath != path) {
+        try {
+          await http.delete(
+            Uri.parse('${ctx.config.supabaseUrl}/storage/v1/object/employee-photos/$prevPath'),
+            headers: ctx.authHeaders(),
+          );
+        } catch (_) {}
+      }
+      await loadAll(force: true);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<String?> removeEmployeePhoto(String employeeId) async {
+    if (AppConfig.isDemo) return null;
+    try {
+      final ctx = _live.ctx;
+      final rpc = await ctx.transport.postJson(
+        '/rest/v1/rpc/fn_set_employee_photo',
+        body: {
+          'p_employee_id': employeeId,
+          'p_storage_path': null,
+          'p_reason': 'Removed via Employee Master',
+        },
+        headers: ctx.authHeaders(),
+      );
+      if (rpc.statusCode >= 400) return _extractErr(rpc.data);
+      final prevPath = rpc.data is Map ? (rpc.data['previous_path'] as String?) : null;
+      if (prevPath != null && prevPath.isNotEmpty) {
+        try {
+          await http.delete(
+            Uri.parse('${ctx.config.supabaseUrl}/storage/v1/object/employee-photos/$prevPath'),
+            headers: ctx.authHeaders(),
+          );
+        } catch (_) {}
+      }
+      await loadAll(force: true);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  /// Create or edit a shift configuration (day/night, break minutes, BU scope).
+  Future<String?> upsertShift({
+    String? id,
+    required String code,
+    required String name,
+    required String startTimeIst,
+    required String endTimeIst,
+    required int breakMinutes,
+    required String shiftKind,
+    String? businessUnitId,
+    bool isActive = true,
+  }) async {
+    if (AppConfig.isDemo) return null;
+    try {
+      final ctx = _live.ctx;
+      final res = await ctx.transport.postJson(
+        '/rest/v1/rpc/fn_upsert_shift',
+        body: {
+          'p_id': id,
+          'p_code': code,
+          'p_name': name,
+          'p_start_time_ist': startTimeIst,
+          'p_end_time_ist': endTimeIst,
+          'p_break_minutes': breakMinutes,
+          'p_shift_kind': shiftKind,
+          'p_business_unit_id': businessUnitId,
+          'p_is_active': isActive,
+        },
+        headers: ctx.authHeaders(),
+      );
+      if (res.statusCode >= 400) return _extractErr(res.data);
+      await loadAll(force: true);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  /// Toggle machine maintenance status with mandatory audit trail.
+  Future<String?> setMachineMaintenance({
+    required String machineId,
+    required bool underMaintenance,
+    String? reason,
+  }) async {
+    if (AppConfig.isDemo) return null;
+    try {
+      final ctx = _live.ctx;
+      final res = await ctx.transport.postJson(
+        '/rest/v1/rpc/fn_set_machine_maintenance',
+        body: {
+          'p_machine_id': machineId,
+          'p_under_maintenance': underMaintenance,
+          'p_reason': reason,
+        },
+        headers: ctx.authHeaders(),
+      );
+      if (res.statusCode >= 400) return _extractErr(res.data);
+      await loadAll(force: true);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  /// Fetch real-time machine availability across authorized Business Units.
+  Future<List<Map<String, dynamic>>> getMachineAvailability({
+    String? businessUnitId,
+  }) async {
+    if (AppConfig.isDemo) return const [];
+    try {
+      final ctx = _live.ctx;
+      final res = await ctx.transport.postJson(
+        '/rest/v1/rpc/fn_get_machine_availability',
+        body: {'p_business_unit_id': businessUnitId},
+        headers: ctx.authHeaders(),
+      );
+      if (res.statusCode >= 400 || res.data is! List) return const [];
+      return List<Map<String, dynamic>>.from(res.data as List);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Authorized Emergency Machine Release (Plant Head or Production Supervisor).
+  Future<String?> emergencyReleaseMachine({
+    required String machineId,
+    required String action,
+    required String reason,
+    int? actualQty,
+  }) async {
+    if (AppConfig.isDemo) return null;
+    try {
+      final ctx = _live.ctx;
+      final res = await ctx.transport.postJson(
+        '/rest/v1/rpc/fn_emergency_release_machine',
+        body: {
+          'p_machine_id': machineId,
+          'p_action': action,
+          'p_reason': reason,
+          'p_actual_qty': actualQty,
+        },
+        headers: ctx.authHeaders(),
+      );
+      if (res.statusCode >= 400) return _extractErr(res.data);
+      await loadAll(force: true);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  /// Export a non-sensitive backup data slice for Plant Head download.
+  Future<List<Map<String, dynamic>>> exportBackupSlice(String slice) async {
+    if (AppConfig.isDemo) return const [];
+    try {
+      final ctx = _live.ctx;
+      final res = await ctx.transport.postJson(
+        '/rest/v1/rpc/fn_export_backup_slice',
+        body: {'p_slice': slice},
+        headers: ctx.authHeaders(),
+      );
+      if (res.statusCode >= 400 || res.data is! List) return const [];
+      return List<Map<String, dynamic>>.from(res.data as List);
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// Commit a validated simplified 5-sheet Master Workbook atomically!
   Future<({String? error, Map<String, dynamic>? result})> commitSimpleWorkbook(
     Map<String, dynamic> payload,

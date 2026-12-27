@@ -3,6 +3,9 @@
 /// Monthly Closing, System Configuration & DEV-only Reset Demo Data.
 library;
 
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +17,9 @@ import '../../core/widgets/async_action_button.dart';
 import '../../data/demo/demo_state.dart';
 import '../../data/live/live_sync_service.dart';
 import '../management/management_shell.dart';
+import 'file_download.dart';
+import 'final_master_excel.dart';
+import 'master_data_service.dart';
 
 class SettingsHubScreen extends ConsumerStatefulWidget {
   const SettingsHubScreen({super.key});
@@ -301,6 +307,79 @@ class _SettingsHubScreenState extends ConsumerState<SettingsHubScreen> {
                       .toList(),
                 );
               },
+            ),
+            const SizedBox(height: 16),
+            // Backup & Data Export Center (clearly distinguishes Excel/JSON exports from DB backups!)
+            Card(
+              color: const Color(0xFFF8FAFC),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.backup_outlined, color: AppColors.navy),
+                        SizedBox(width: 8),
+                        Text(
+                          'Backup & Data Management (Exports Only)',
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.navy),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'These downloads are readable application exports (Excel/JSON) excluding passwords, PINs, and tokens. For full PostgreSQL point-in-time backups, use Supabase Database Backups.',
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.table_view_outlined, size: 17),
+                          label: const Text('Complete Master Data (.xlsx)'),
+                          onPressed: () async {
+                            final bytes = FinalSevenSheetExcel.buildExportFromState(
+                              ref.read(stage3MasterProvider),
+                            );
+                            await downloadBytesFile(
+                              filename: 'VMI_ProTrack_Master_Export.xlsx',
+                              bytes: bytes,
+                              mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                            );
+                          },
+                        ),
+                        for (final item in const [
+                          ('production', 'Production Records'),
+                          ('earnings', 'Employee Earnings'),
+                          ('fpi_history', 'FPI History'),
+                          ('rejections', 'Rejection History'),
+                          ('audit_logs', 'Audit History'),
+                        ])
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.download_outlined, size: 17),
+                            label: Text('${item.$2} (.json)'),
+                            onPressed: () async {
+                              final rows = await ref
+                                  .read(stage3MasterProvider.notifier)
+                                  .exportBackupSlice(item.$1);
+                              final bytes = Uint8List.fromList(
+                                utf8.encode(const JsonEncoder.withIndent('  ').convert(rows)),
+                              );
+                              await downloadBytesFile(
+                                filename: 'VMI_ProTrack_${item.$1}.json',
+                                bytes: bytes,
+                                mimeType: 'application/json',
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             ),
             if (AppConfig.environment == AppEnv.dev) ...[
               const SizedBox(height: 20),

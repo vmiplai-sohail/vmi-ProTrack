@@ -20,6 +20,7 @@ import '../../core/widgets/industrial_widgets.dart';
 import '../../data/demo/demo_state.dart';
 import '../../data/live/live_sync_service.dart';
 import '../../domain/entities/entities.dart';
+import '../masters/master_data_service.dart';
 import 'management_shell.dart';
 
 class ProductionManagementDashboard extends ConsumerStatefulWidget {
@@ -309,6 +310,98 @@ class _ProductionManagementDashboardState
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Close'),
           ),
+          if ((job.status == JobStatus.active) &&
+              (ref.read(demoAppProvider).session?.role == UserRole.plantHead ||
+                  ref.read(demoAppProvider).session?.role == UserRole.productionSupervisor) &&
+              !isHold)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.emergency_outlined, size: 17, color: AppColors.red),
+              label: const Text('Emergency Release', style: TextStyle(color: AppColors.red)),
+              onPressed: () async {
+                final relReasonCtrl = TextEditingController();
+                final qtyCtrl = TextEditingController();
+                var relAction = 'cancel';
+                final confirmed = await showDialog<bool>(
+                  context: ctx,
+                  builder: (dctx) => StatefulBuilder(
+                    builder: (dctx, setD) => AlertDialog(
+                      title: Text('Emergency Machine Release — ${job.machineNumber}'),
+                      content: SizedBox(
+                        width: 400,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text('Job: ${job.jobCode} • ${job.employeeName} • ${job.partNumber}',
+                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 10),
+                            DropdownButtonFormField<String>(
+                              initialValue: relAction,
+                              decoration: const InputDecoration(labelText: 'Action', isDense: true),
+                              items: const [
+                                DropdownMenuItem(value: 'cancel', child: Text('Cancel mistakenly started job')),
+                                DropdownMenuItem(value: 'close', child: Text('Close with actual qty (needs approval)')),
+                              ],
+                              onChanged: (v) => setD(() => relAction = v ?? 'cancel'),
+                            ),
+                            if (relAction == 'close') ...[
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: qtyCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(labelText: 'Actual Completed Qty (Nos)', isDense: true),
+                              ),
+                            ],
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: relReasonCtrl,
+                              maxLines: 2,
+                              decoration: const InputDecoration(labelText: 'Mandatory Reason (min 5 chars) *', isDense: true),
+                            ),
+                          ],
+                        ),
+                      ),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('Cancel')),
+                        FilledButton(
+                          style: FilledButton.styleFrom(backgroundColor: AppColors.red),
+                          onPressed: () => Navigator.pop(dctx, true),
+                          child: const Text('Release Machine'),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+                final reason = relReasonCtrl.text.trim();
+                final qty = int.tryParse(qtyCtrl.text.trim());
+                relReasonCtrl.dispose();
+                qtyCtrl.dispose();
+                if (confirmed != true || !ctx.mounted) return;
+                if (reason.length < 5) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Please enter a reason (min 5 characters).'), backgroundColor: AppColors.red),
+                  );
+                  return;
+                }
+                final err = await ref.read(stage3MasterProvider.notifier).emergencyReleaseMachine(
+                      machineId: job.machineId,
+                      action: relAction,
+                      reason: reason,
+                      actualQty: relAction == 'close' ? qty : null,
+                    );
+                if (err == null && !AppConfig.isDemo) {
+                  await ref.read(demoAppProvider.notifier).refreshLive();
+                }
+                if (!context.mounted) return;
+                if (err == null && ctx.mounted) Navigator.of(ctx).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(err ?? 'Machine ${job.machineNumber} released cleanly.'),
+                    backgroundColor: err != null ? AppColors.red : AppColors.green,
+                  ),
+                );
+              },
+            ),
           if (canApprove && isPending && !isHold) ...[
             AsyncActionButton(
               outlined: true,

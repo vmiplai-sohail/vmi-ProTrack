@@ -92,6 +92,13 @@ Deno.serve(async (req) => {
       const designation = String(body.designation ?? "").trim() || "Manager";
       const roleCode = String(body.role_code ?? "").trim();
       const buId = body.business_unit_id ? String(body.business_unit_id).trim() : null;
+      const buIdsRaw = Array.isArray(body.business_unit_ids)
+        ? body.business_unit_ids.map((x: unknown) => String(x).trim()).filter(Boolean)
+        : (buId ? [buId] : []);
+      const allLocations = body.all_plant_locations === true ||
+        roleCode === "plant_head" ||
+        roleCode === "operational_head" ||
+        buIdsRaw.length === 0;
       const rawEmail = String(body.email ?? "").trim();
       const password = String(body.password ?? "");
 
@@ -104,8 +111,10 @@ Deno.serve(async (req) => {
       if (!role || roleCode === "employee") {
         return json(400, { error: "Invalid management role selected." });
       }
-      if ((roleCode === "production_supervisor" || roleCode === "quality_supervisor" || roleCode === "in_process_inspection") && !buId) {
-        return json(400, { error: "Business Unit assignment is required for supervisors and inspectors." });
+      // Production Supervisor needs assigned BU(s) unless explicitly All Plant Locations.
+      // Quality Supervisor & In-Process Inspector default to All Plant Locations (NULL BU)!
+      if (roleCode === "production_supervisor" && !body.all_plant_locations && buIdsRaw.length === 0) {
+        return json(400, { error: "Select at least one Business Unit or All Plant Locations for Production Supervisor." });
       }
 
       const email = rawEmail && rawEmail.includes("@")
@@ -138,13 +147,22 @@ Deno.serve(async (req) => {
         return json(400, { error: profErr.message });
       }
 
-      const { error: ubuErr } = await admin.from("user_business_units").insert({
-        user_id: uid,
-        role_id: role.id,
-        business_unit_id: (roleCode === "plant_head" || roleCode === "operational_head") ? null : buId,
-        is_active: true,
-        granted_by: actorProf.id,
-      });
+      const ubuRowsToInsert = allLocations
+        ? [{
+            user_id: uid,
+            role_id: role.id,
+            business_unit_id: null,
+            is_active: true,
+            granted_by: actorProf.id,
+          }]
+        : buIdsRaw.map((bid: string) => ({
+            user_id: uid,
+            role_id: role.id,
+            business_unit_id: bid,
+            is_active: true,
+            granted_by: actorProf.id,
+          }));
+      const { error: ubuErr } = await admin.from("user_business_units").insert(ubuRowsToInsert);
       if (ubuErr) {
         return json(400, { error: ubuErr.message });
       }
@@ -155,7 +173,7 @@ Deno.serve(async (req) => {
         action: "user.created",
         entity_type: "management_profiles",
         entity_id: uid,
-        revised_value: { full_name: fullName, username, role_code: roleCode, business_unit_id: buId },
+        revised_value: { full_name: fullName, username, role_code: roleCode, all_plant_locations: allLocations, business_unit_ids: allLocations ? [] : buIdsRaw },
       });
 
       return json(200, { user_id: uid, status: "created" });
@@ -176,6 +194,24 @@ Deno.serve(async (req) => {
       if (!targetId) return json(400, { error: "user_id is required." });
       if (targetId === actorProf.id && isActive === false) {
         return json(400, { error: "You cannot deactivate your own active account." });
+      }
+      if (isActive === false) {
+        const { count: activeAdmins } = await admin
+          .from("user_business_units")
+          .select("user_id", { count: "exact", head: true })
+          .eq("is_active", true)
+          .neq("user_id", targetId)
+          .eq("role_id", roleByCode.get("plant_head")?.id ?? "");
+        const { data: targetIsAdmin } = await admin
+          .from("user_business_units")
+          .select("id")
+          .eq("user_id", targetId)
+          .eq("is_active", true)
+          .eq("role_id", roleByCode.get("plant_head")?.id ?? "")
+          .limit(1);
+        if (targetIsAdmin && targetIsAdmin.length > 0 && (activeAdmins ?? 0) === 0) {
+          return json(400, { error: "Cannot deactivate the last active Master Admin account." });
+        }
       }
       if (newPassword !== undefined && newPassword.length < 8) {
         return json(400, { error: "New password must be at least 8 characters." });
@@ -198,20 +234,30 @@ Deno.serve(async (req) => {
         if (!role || roleCode === "employee") {
           return json(400, { error: "Invalid role selected." });
         }
-        const resolvedBu = (roleCode === "plant_head" || roleCode === "operational_head")
-          ? null
-          : (buId ?? null);
-        if ((roleCode === "production_supervisor" || roleCode === "quality_supervisor" || roleCode === "in_process_inspection") && !resolvedBu) {
-          return json(400, { error: "Business Unit assignment is required for supervisors and inspectors." });
-        }
+        const buIdsRaw = Array.isArray(body.business_unit_ids)
+          ? body.business_unit_ids.map((x: unknown) => String(x).trim()).filter(Boolean)
+          : (buId ? [buId] : []);
+        const allLocations = body.all_plant_locations === true ||
+          roleCode === "plant_head" ||
+          roleCode === "operational_head" ||
+          buIdsRaw.length === 0;
         await admin.from("user_business_units").delete().eq("user_id", targetId);
-        const { error: uErr } = await admin.from("user_business_units").insert({
-          user_id: targetId,
-          role_id: role.id,
-          business_unit_id: resolvedBu,
-          is_active: isActive ?? true,
-          granted_by: actorProf.id,
-        });
+        const rows = allLocations
+          ? [{
+              user_id: targetId,
+              role_id: role.id,
+              business_unit_id: null,
+              is_active: isActive ?? true,
+              granted_by: actorProf.id,
+            }]
+          : buIdsRaw.map((bid: string) => ({
+              user_id: targetId,
+              role_id: role.id,
+              business_unit_id: bid,
+              is_active: isActive ?? true,
+              granted_by: actorProf.id,
+            }));
+        const { error: uErr } = await admin.from("user_business_units").insert(rows);
         if (uErr) return json(400, { error: uErr.message });
       }
 

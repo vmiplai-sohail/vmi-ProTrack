@@ -86,6 +86,18 @@ class _StartProductionScreenState extends ConsumerState<StartProductionScreen> {
       _selectedOp = validOps.firstOrNull;
     }
 
+    // Check assigned Business Unit (employees without BU cannot start production!)
+    final activeEmp = app.activeEmployee;
+    final hasAssignedBu = activeBus.isNotEmpty &&
+        (AppConfig.isDemo ||
+            (activeEmp == null || activeEmp.authorizedBuIds.isNotEmpty));
+
+    // Identify currently occupied physical machines (active or on_hold jobs!).
+    final occupiedMachineIds = app.jobs
+        .where((j) => j.status == JobStatus.active || j.status == JobStatus.onHold)
+        .map((j) => j.machineId)
+        .toSet();
+
     // Resolve authoritative compatible machines for selected part + op!
     final selectedMatrixRow =
         _selectedOp != null ? matrixByOpId[_selectedOp!.id] : null;
@@ -93,7 +105,7 @@ class _StartProductionScreenState extends ConsumerState<StartProductionScreen> {
             ?.map((e) => e.toString())
             .toSet() ??
         const <String>{};
-    final buMachines = bu == null
+    final eligibleMachines = bu == null
         ? const <MachineItem>[]
         : app.machines.where((m) {
             if (m.buId != bu.id || !m.isActive) return false;
@@ -102,6 +114,12 @@ class _StartProductionScreenState extends ConsumerState<StartProductionScreen> {
             }
             return true;
           }).toList();
+    // Hide occupied physical machines immediately from available dropdown!
+    final buMachines = eligibleMachines
+        .where((m) => !occupiedMachineIds.contains(m.id))
+        .toList();
+    final allEligibleOccupied =
+        eligibleMachines.isNotEmpty && buMachines.isEmpty;
 
     if (_selectedMachine == null ||
         !buMachines.any((m) => m.id == _selectedMachine!.id)) {
@@ -183,6 +201,49 @@ class _StartProductionScreenState extends ConsumerState<StartProductionScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const ConnectionStatusBanner(),
+                if (!hasAssignedBu) ...[
+                  const InfoNoticeBar(
+                    message:
+                        'Your business unit has not been assigned. Please contact your supervisor.',
+                    color: AppColors.red,
+                    backgroundColor: AppColors.redSoft,
+                    icon: Icons.block_outlined,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (allEligibleOccupied) ...[
+                  Card(
+                    color: AppColors.orangeSoft,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.hourglass_top, color: Color(0xFFB45309)),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                              'All suitable machines are currently occupied.',
+                              style: TextStyle(
+                                color: Color(0xFFB45309),
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: () {
+                              if (!AppConfig.isDemo) {
+                                ref.read(demoAppProvider.notifier).refreshLive();
+                              }
+                            },
+                            icon: const Icon(Icons.refresh, size: 17),
+                            label: const Text('Refresh'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(20),
@@ -616,7 +677,8 @@ class _StartProductionScreenState extends ConsumerState<StartProductionScreen> {
                                 ? 'Proceed to First Piece Inspection'
                                 : s.startJobNow,
                             loadingLabel: 'Starting...',
-                            enabled: bu != null &&
+                            enabled: hasAssignedBu &&
+                                bu != null &&
                                 _selectedPart != null &&
                                 _selectedOp != null &&
                                 _selectedMachine != null &&

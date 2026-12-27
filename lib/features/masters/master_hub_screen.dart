@@ -217,7 +217,7 @@ class _MasterDataHubScreenV2State extends ConsumerState<MasterDataHubScreenV2> {
                               ),
                             );
                             if (ok != true || !context.mounted) return;
-                            final out = await ref.read(stage3MasterProvider.notifier).commitSimpleWorkbook(res.payload);
+                            final out = await ref.read(stage3MasterProvider.notifier).commitSevenSheetWorkbook(res.payload);
                             if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(

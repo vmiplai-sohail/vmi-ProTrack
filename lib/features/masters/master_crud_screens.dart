@@ -9,6 +9,7 @@
 ///  - Role authorization (Plant Head only for mutations)
 library;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -20,6 +21,7 @@ import '../../data/demo/demo_seed.dart';
 import '../../data/demo/demo_state.dart';
 import '../../data/live/live_sync_service.dart';
 import '../management/management_shell.dart';
+import 'employee_photo_helper.dart';
 import 'master_data_service.dart';
 import 'simple_master_excel.dart';
 
@@ -459,7 +461,9 @@ class _EmployeeMasterScreenState extends ConsumerState<EmployeeMasterScreen> {
           DataCell(Text(isContract
               ? m.contractorNameById(r['contractor_id'] as String?)
               : '—')),
-          DataCell(Text(m.buNameById(r['default_bu_id'] as String?))),
+          DataCell(Text((r['default_bu_id'] == null || (r['default_bu_id'] as String).isEmpty)
+              ? 'Not Assigned'
+              : m.buNameById(r['default_bu_id'] as String?))),
           DataCell(StatusPill(
             label: hasPin ? 'Configured' : 'PIN Pending',
             color: hasPin ? AppColors.green : const Color(0xFFB45309),
@@ -480,6 +484,11 @@ class _EmployeeMasterScreenState extends ConsumerState<EmployeeMasterScreen> {
                   (r['employee_code'] ?? '').toString(),
                   (r['full_name'] ?? '').toString(),
                 ),
+              ),
+              IconButton(
+                tooltip: 'Assign / Transfer Business Units',
+                icon: const Icon(Icons.factory_outlined, size: 19, color: AppColors.blue),
+                onPressed: () => _openBuAssignmentDialog(context, m, r),
               ),
               IconButton(
                 tooltip: 'Edit Employee',
@@ -582,10 +591,11 @@ class _EmployeeMasterScreenState extends ConsumerState<EmployeeMasterScreen> {
     final desigCtrl = TextEditingController(text: (existing?['designation'] ?? 'Operator').toString());
     final photoCtrl = TextEditingController(text: (existing?['profile_photo_url'] ?? '').toString());
     var empType = (existing?['employment_type'] ?? 'direct').toString();
-    var buId = (existing?['default_bu_id'] as String?) ??
-        (m.businessUnits.firstWhere((b) => b['is_active'] == true, orElse: () => m.businessUnits.first)['id'] as String);
+    String? buId = existing?['default_bu_id'] as String?;
     var contractorId = existing?['contractor_id'] as String?;
     var isActive = existing?['is_active'] != false;
+    var photoBusy = false;
+    String? photoMsg;
 
     showDialog(
       context: context,
@@ -640,25 +650,128 @@ class _EmployeeMasterScreenState extends ConsumerState<EmployeeMasterScreen> {
                     ),
                   ],
                   const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
+                  DropdownButtonFormField<String?>(
                     initialValue: buId,
-                    decoration: const InputDecoration(labelText: 'Default Business Unit *'),
-                    items: m.businessUnits
-                        .map((b) => DropdownMenuItem<String>(
-                              value: b['id'] as String,
-                              child: Text((b['name'] ?? '').toString()),
-                            ))
-                        .toList(),
-                    onChanged: (v) => setD(() => buId = v ?? buId),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: photoCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Profile Photo URL (optional)',
-                      hintText: 'Leave blank to use initials avatar',
+                      labelText: 'Default Business Unit (Optional)',
                     ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Not Assigned (assign later)'),
+                      ),
+                      ...m.businessUnits.map((b) => DropdownMenuItem<String?>(
+                            value: b['id'] as String,
+                            child: Text((b['name'] ?? '').toString()),
+                          )),
+                    ],
+                    onChanged: (v) => setD(() => buId = v),
                   ),
+                  if (existing != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.background,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Employee Photograph (400×400 WebP/JPEG, max 150 KB, private)',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.navy),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.camera_alt_outlined, size: 16),
+                                label: const Text('Capture Photo'),
+                                onPressed: photoBusy
+                                    ? null
+                                    : () async {
+                                        final captured = await captureEmployeePhotoFromCamera();
+                                        if (captured == null) return;
+                                        setD(() {
+                                          photoBusy = true;
+                                          photoMsg = 'Compressing & uploading...';
+                                        });
+                                        final err = await ref.read(stage3MasterProvider.notifier).uploadEmployeePhoto(
+                                              employeeId: existing['id'] as String,
+                                              bytes: captured.bytes,
+                                              mimeType: captured.mimeType,
+                                              extension: captured.extension,
+                                            );
+                                        setD(() {
+                                          photoBusy = false;
+                                          photoMsg = err ?? 'Photo saved (${(captured.bytes.length / 1024).toStringAsFixed(0)} KB).';
+                                        });
+                                      },
+                              ),
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.upload_outlined, size: 16),
+                                label: const Text('Upload Photo'),
+                                onPressed: photoBusy
+                                    ? null
+                                    : () async {
+                                        final files = await FilePicker.pickFiles(
+                                          type: FileType.custom,
+                                          allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
+                                        );
+                                        if (files.isEmpty) return;
+                                        final raw = await files.first.readAsBytes();
+                                        final comp = await compressEmployeePhotoBytes(raw);
+                                        if (comp == null) {
+                                          setD(() => photoMsg = 'Could not compress image to 150 KB.');
+                                          return;
+                                        }
+                                        setD(() {
+                                          photoBusy = true;
+                                          photoMsg = 'Uploading compressed photo...';
+                                        });
+                                        final err = await ref.read(stage3MasterProvider.notifier).uploadEmployeePhoto(
+                                              employeeId: existing['id'] as String,
+                                              bytes: comp.bytes,
+                                              mimeType: comp.mimeType,
+                                              extension: comp.extension,
+                                            );
+                                        setD(() {
+                                          photoBusy = false;
+                                          photoMsg = err ?? 'Photo saved (${(comp.bytes.length / 1024).toStringAsFixed(0)} KB).';
+                                        });
+                                      },
+                              ),
+                              if ((existing['profile_photo_url'] ?? '').toString().isNotEmpty)
+                                TextButton.icon(
+                                  icon: const Icon(Icons.delete_outline, size: 16, color: AppColors.red),
+                                  label: const Text('Remove Photo', style: TextStyle(color: AppColors.red)),
+                                  onPressed: photoBusy
+                                      ? null
+                                      : () async {
+                                          setD(() => photoBusy = true);
+                                          final err = await ref.read(stage3MasterProvider.notifier).removeEmployeePhoto(
+                                                existing['id'] as String,
+                                              );
+                                          setD(() {
+                                            photoBusy = false;
+                                            photoMsg = err ?? 'Photo removed.';
+                                          });
+                                        },
+                                ),
+                            ],
+                          ),
+                          if (photoMsg != null) ...[
+                            const SizedBox(height: 6),
+                            Text(photoMsg!, style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -699,6 +812,110 @@ class _EmployeeMasterScreenState extends ConsumerState<EmployeeMasterScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  void _openBuAssignmentDialog(
+    BuildContext context,
+    Stage3MasterState m,
+    Map<String, dynamic> emp,
+  ) {
+    final empId = emp['id'] as String;
+    final reasonCtrl = TextEditingController(text: 'Authorized BU assignment update');
+    final selected = <String>{
+      if (emp['default_bu_id'] != null) emp['default_bu_id'] as String,
+    };
+    List<Map<String, dynamic>> history = const [];
+    var loaded = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          if (!loaded) {
+            loaded = true;
+            ref.read(stage3MasterProvider.notifier).getEmployeeBuAssignments(empId).then((rows) {
+              if (!ctx.mounted) return;
+              setD(() {
+                history = rows;
+                for (final h in rows) {
+                  if (h['is_active'] == true && h['business_unit_id'] != null) {
+                    selected.add(h['business_unit_id'] as String);
+                  }
+                }
+              });
+            });
+          }
+          return AlertDialog(
+            title: Text('Business Units — ${emp['employee_code']} ${emp['full_name']}'),
+            content: SizedBox(
+              width: 460,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Select 0, 1, or multiple authorized Business Units. Unassigned employees cannot start production.',
+                      style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 10),
+                    for (final b in m.businessUnits)
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: selected.contains(b['id']),
+                        title: Text((b['name'] ?? '').toString()),
+                        subtitle: Text(b['is_active'] == true ? 'Active' : 'Inactive'),
+                        onChanged: (v) => setD(() {
+                          final bid = b['id'] as String;
+                          if (v == true) {
+                            selected.add(bid);
+                          } else {
+                            selected.remove(bid);
+                          }
+                        }),
+                      ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: reasonCtrl,
+                      decoration: const InputDecoration(labelText: 'Transfer / Assignment Reason'),
+                    ),
+                    if (history.isNotEmpty) ...[
+                      const Divider(height: 22),
+                      const Text('Assignment History', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                      const SizedBox(height: 6),
+                      for (final h in history.take(6))
+                        Text(
+                          '• ${h['business_unit_name']} (${h['effective_from']} → ${h['effective_until'] ?? 'Present'})',
+                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: () async {
+                  final err = await ref.read(stage3MasterProvider.notifier).assignEmployeeBusinessUnits(
+                        employeeId: empId,
+                        businessUnitIds: selected.toList(),
+                        defaultBuId: selected.isNotEmpty ? selected.first : null,
+                        reason: reasonCtrl.text.trim(),
+                      );
+                  if (ctx.mounted) {
+                    Navigator.pop(ctx);
+                    _toast(context, err ?? 'Business unit assignment saved.', isError: err != null);
+                  }
+                },
+                child: const Text('Save Assignments'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -975,6 +1192,10 @@ class ShiftMasterScreen extends ConsumerWidget {
       title: 'Shift Master (Asia/Kolkata)',
       templateSheetName: '15_Shifts',
       records: m.shifts,
+      addLabel: 'Add Shift',
+      onRefresh: () =>
+          ref.read(stage3MasterProvider.notifier).loadAll(force: true),
+      onAdd: () => _openShiftDialog(context, ref, m, null),
       searchPredicate: (r, q) =>
           (r['code'] ?? '').toString().toLowerCase().contains(q) ||
           (r['name'] ?? '').toString().toLowerCase().contains(q),
@@ -983,18 +1204,155 @@ class ShiftMasterScreen extends ConsumerWidget {
         DataColumn(label: Text('Shift Name')),
         DataColumn(label: Text('Start (IST)')),
         DataColumn(label: Text('End (IST)')),
+        DataColumn(label: Text('Break (min)')),
         DataColumn(label: Text('Crosses Midnight')),
         DataColumn(label: Text('Status')),
+        DataColumn(label: Text('Actions')),
       ],
       rowBuilder: (r) => DataRow(cells: [
         DataCell(Text((r['code'] ?? '').toString(),
             style: const TextStyle(fontWeight: FontWeight.w700))),
         DataCell(Text((r['name'] ?? '').toString())),
-        DataCell(Text(r['code'] == 'NIGHT' ? '08:00 PM' : '08:00 AM')),
-        DataCell(Text(r['code'] == 'NIGHT' ? '08:00 AM' : '08:00 PM')),
+        DataCell(Text((r['start_time_ist'] ?? (r['code'] == 'NIGHT' ? '20:00:00' : '08:00:00')).toString())),
+        DataCell(Text((r['end_time_ist'] ?? (r['code'] == 'NIGHT' ? '08:00:00' : '20:00:00')).toString())),
+        DataCell(Text('${r['break_minutes'] ?? 0}')),
         DataCell(Text(r['crosses_midnight'] == true ? 'Yes' : 'No')),
         DataCell(_activePill(r['is_active'] != false)),
+        DataCell(IconButton(
+          tooltip: 'Edit Shift',
+          icon: const Icon(Icons.edit_outlined, size: 19),
+          onPressed: () => _openShiftDialog(context, ref, m, r),
+        )),
       ]),
+    );
+  }
+
+  void _openShiftDialog(
+    BuildContext context,
+    WidgetRef ref,
+    Stage3MasterState m,
+    Map<String, dynamic>? existing,
+  ) {
+    final codeCtrl = TextEditingController(text: (existing?['code'] ?? '').toString());
+    final nameCtrl = TextEditingController(text: (existing?['name'] ?? '').toString());
+    final startCtrl = TextEditingController(text: (existing?['start_time_ist'] ?? '08:00:00').toString());
+    final endCtrl = TextEditingController(text: (existing?['end_time_ist'] ?? '20:00:00').toString());
+    final breakCtrl = TextEditingController(text: '${existing?['break_minutes'] ?? 0}');
+    var kind = (existing?['shift_kind'] ?? (existing?['code'] == 'NIGHT' ? 'night' : 'day')).toString();
+    String? buId = existing?['business_unit_id'] as String?;
+    var isActive = existing?['is_active'] != false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text(existing == null ? 'Add Shift' : 'Edit Shift ${existing['code']}'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: codeCtrl,
+                    decoration: const InputDecoration(labelText: 'Shift Code (e.g. DAY, NIGHT, GEN) *'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(labelText: 'Shift Name *'),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: startCtrl,
+                          decoration: const InputDecoration(labelText: 'Start HH:MM:SS *'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: endCtrl,
+                          decoration: const InputDecoration(labelText: 'End HH:MM:SS *'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: breakCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Break (minutes)'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: kind,
+                          decoration: const InputDecoration(labelText: 'Classification'),
+                          items: const [
+                            DropdownMenuItem(value: 'day', child: Text('Day')),
+                            DropdownMenuItem(value: 'night', child: Text('Night')),
+                          ],
+                          onChanged: (v) => setD(() => kind = v ?? 'day'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String?>(
+                    initialValue: buId,
+                    decoration: const InputDecoration(labelText: 'Business Unit Scope'),
+                    items: [
+                      const DropdownMenuItem<String?>(value: null, child: Text('All Plant Locations')),
+                      ...m.businessUnits.map((b) => DropdownMenuItem<String?>(
+                            value: b['id'] as String,
+                            child: Text((b['name'] ?? '').toString()),
+                          )),
+                    ],
+                    onChanged: (v) => setD(() => buId = v),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Active Status'),
+                    value: isActive,
+                    onChanged: (v) => setD(() => isActive = v),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                final err = await ref.read(stage3MasterProvider.notifier).upsertShift(
+                      id: existing?['id'] as String?,
+                      code: codeCtrl.text.trim(),
+                      name: nameCtrl.text.trim(),
+                      startTimeIst: startCtrl.text.trim(),
+                      endTimeIst: endCtrl.text.trim(),
+                      breakMinutes: int.tryParse(breakCtrl.text.trim()) ?? 0,
+                      shiftKind: kind,
+                      businessUnitId: buId,
+                      isActive: isActive,
+                    );
+                if (ctx.mounted) {
+                  Navigator.pop(ctx);
+                  _toast(context, err ?? 'Shift saved.', isError: err != null);
+                }
+              },
+              child: const Text('Save Shift'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1160,10 +1518,64 @@ class MachineMasterScreen extends ConsumerWidget {
           DataCell(Text((r['machine_type'] ?? '—').toString())),
           DataCell(Text(m.buNameById(r['business_unit_id'] as String?))),
           DataCell(Text('$opsCount op(s)')),
-          DataCell(_activePill(r['is_active'] != false)),
+          DataCell(
+            r['is_under_maintenance'] == true
+                ? const StatusPill(
+                    label: 'Maintenance',
+                    color: Color(0xFFB45309),
+                    backgroundColor: AppColors.orangeSoft,
+                    icon: Icons.build_circle_outlined,
+                  )
+                : _activePill(r['is_active'] != false),
+          ),
           DataCell(Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              IconButton(
+                tooltip: r['is_under_maintenance'] == true
+                    ? 'Clear Maintenance Status'
+                    : 'Mark Under Maintenance',
+                icon: Icon(
+                  Icons.build_circle_outlined,
+                  size: 19,
+                  color: r['is_under_maintenance'] == true
+                      ? const Color(0xFFB45309)
+                      : AppColors.textSecondary,
+                ),
+                onPressed: () async {
+                  final next = r['is_under_maintenance'] != true;
+                  final reasonCtrl = TextEditingController(
+                    text: next ? 'Scheduled preventive maintenance' : 'Maintenance completed',
+                  );
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: Text(next
+                          ? 'Mark ${r['machine_number']} Under Maintenance?'
+                          : 'Return ${r['machine_number']} to Service?'),
+                      content: TextField(
+                        controller: reasonCtrl,
+                        decoration: const InputDecoration(labelText: 'Audit Reason *'),
+                      ),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Confirm')),
+                      ],
+                    ),
+                  );
+                  final reason = reasonCtrl.text.trim();
+                  reasonCtrl.dispose();
+                  if (ok != true || !context.mounted) return;
+                  final err = await ref.read(stage3MasterProvider.notifier).setMachineMaintenance(
+                        machineId: r['id'] as String,
+                        underMaintenance: next,
+                        reason: reason,
+                      );
+                  if (context.mounted) {
+                    _toast(context, err ?? (next ? 'Marked under maintenance.' : 'Returned to service.'), isError: err != null);
+                  }
+                },
+              ),
               IconButton(
                 tooltip: 'Edit Machine',
                 icon: const Icon(Icons.edit_outlined, size: 19),
@@ -2204,8 +2616,12 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
         : 'production_supervisor';
     final bus = ref.read(demoAppProvider).businessUnits;
     String? buId = existingBuId ??
-        bus.where((b) => b.isActive).firstOrNull?.id ??
-        bus.firstOrNull?.id;
+        ((roleCode == 'plant_head' ||
+                roleCode == 'operational_head' ||
+                roleCode == 'quality_supervisor' ||
+                roleCode == 'in_process_inspection')
+            ? null
+            : (bus.where((b) => b.isActive).firstOrNull?.id ?? bus.firstOrNull?.id));
 
     final saved = await showDialog<bool>(
       context: context,
@@ -2281,19 +2697,23 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
                     ),
                     if (needsBu && bus.isNotEmpty) ...[
                       const SizedBox(height: 10),
-                      DropdownButtonFormField<String>(
+                      DropdownButtonFormField<String?>(
                         initialValue: buId,
                         isExpanded: true,
                         decoration: const InputDecoration(
-                          labelText: 'Assigned Business Unit *',
+                          labelText: 'Business Unit Access',
                           isDense: true,
                         ),
-                        items: bus
-                            .map((b) => DropdownMenuItem<String>(
-                                  value: b.id,
-                                  child: Text(b.name),
-                                ))
-                            .toList(),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('All Plant Locations (recommended for QC / Inspector)'),
+                          ),
+                          ...bus.map((b) => DropdownMenuItem<String?>(
+                                value: b.id,
+                                child: Text(b.name),
+                              )),
+                        ],
                         onChanged: (v) => setDlg(() => buId = v),
                       ),
                     ],
@@ -2538,7 +2958,7 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
                                 final bu = (a['business_units'] as Map?)?['name'];
                                 return bu != null && bu.toString().isNotEmpty
                                     ? '$r — $bu'
-                                    : r.toString();
+                                    : '$r — All Plant Locations';
                               })
                               .where((s) => s.isNotEmpty)
                               .join(' • ');

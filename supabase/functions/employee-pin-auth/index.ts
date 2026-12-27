@@ -128,21 +128,45 @@ Deno.serve(async (req) => {
     const employeeCode = String(body.employee_code ?? "").trim(); // Preserves leading zeros!
     if (!employeeCode) return json(400, { error: "Employee code is required" });
 
-    // 3. Tablet-scoped employee name lookup
+    // 3. Tablet-scoped employee name + photo + BU lookup (short-lived signed URL!)
     if (action === "lookup") {
       const { data: emp } = await admin
         .from("employees")
-        .select("employee_code, full_name, designation, is_active")
+        .select("id, employee_code, full_name, designation, is_active, profile_photo_url")
         .eq("employee_code", employeeCode)
         .maybeSingle();
 
       if (!emp || !emp.is_active) {
         return json(404, { error: "Employee not found or inactive" });
       }
+
+      const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+      const { data: buRows } = await admin
+        .from("employee_business_units")
+        .select("business_units(name)")
+        .eq("employee_id", emp.id)
+        .eq("is_active", true)
+        .lte("effective_from", todayIst)
+        .or(`effective_until.is.null,effective_until.gte.${todayIst}`);
+      const buNames = (buRows ?? [])
+        .map((r: { business_units?: { name?: string } | null }) => r.business_units?.name)
+        .filter((x: string | undefined): x is string => Boolean(x));
+
+      let photoUrl: string | null = null;
+      if (emp.profile_photo_url) {
+        const { data: signed } = await admin.storage
+          .from("employee-photos")
+          .createSignedUrl(emp.profile_photo_url, 300);
+        photoUrl = signed?.signedUrl ?? null;
+      }
+
       return json(200, {
         employee_code: emp.employee_code,
         full_name: emp.full_name,
         designation: emp.designation,
+        assigned_bu_names: buNames,
+        has_bu_assigned: buNames.length > 0,
+        photo_url: photoUrl,
       });
     }
 
@@ -174,7 +198,7 @@ Deno.serve(async (req) => {
 
     const { data: employee } = await admin
       .from("employees")
-      .select("id, employee_code, full_name, designation, is_active, default_bu_id")
+      .select("id, employee_code, full_name, designation, is_active, default_bu_id, profile_photo_url")
       .eq("employee_code", employeeCode)
       .maybeSingle();
 
@@ -193,17 +217,22 @@ Deno.serve(async (req) => {
     }
 
     const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
-    const { data: buAuth } = await admin
+    const { data: allBuRows } = await admin
       .from("employee_business_units")
-      .select("id, business_units!inner(is_active)")
+      .select("business_unit_id, business_units!inner(is_active, name)")
       .eq("employee_id", employee.id)
-      .eq("business_unit_id", device.business_unit_id)
       .eq("is_active", true)
       .lte("effective_from", todayIst)
-      .or(`effective_until.is.null,effective_until.gte.${todayIst}`)
-      .limit(1);
+      .or(`effective_until.is.null,effective_until.gte.${todayIst}`);
 
-    if (!buAuth || buAuth.length === 0) {
+    const hasAnyBu = Array.isArray(allBuRows) && allBuRows.length > 0;
+    const buAuth = (allBuRows ?? []).filter((r: { business_unit_id: string }) => r.business_unit_id === device.business_unit_id);
+
+    // Clear friendly message when employee has no BU assigned yet!
+    if (!hasAnyBu) {
+      return json(403, { error: "Your business unit has not been assigned. Please contact your supervisor." });
+    }
+    if (buAuth.length === 0) {
       return await genericFail("unauthorized_bu");
     }
 
@@ -312,6 +341,14 @@ Deno.serve(async (req) => {
       device_id: deviceId,
     });
 
+    let loginPhotoUrl: string | null = null;
+    if (employee.profile_photo_url) {
+      const { data: signed } = await admin.storage
+        .from("employee-photos")
+        .createSignedUrl(employee.profile_photo_url, 1800);
+      loginPhotoUrl = signed?.signedUrl ?? null;
+    }
+
     return json(200, {
       access_token: signedIn.session.access_token,
       session_id: sessionId,
@@ -323,6 +360,7 @@ Deno.serve(async (req) => {
         full_name: employee.full_name,
         designation: employee.designation,
         business_unit_id: device.business_unit_id,
+        photo_url: loginPhotoUrl,
       },
       device: {
         id: device.device_id,
