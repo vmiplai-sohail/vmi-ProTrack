@@ -198,9 +198,11 @@ class _VmiUnifiedLoginScreenState extends ConsumerState<VmiUnifiedLoginScreen>
       _lookingUp = true;
       _lookupError = null;
     });
-    String? name;
+    ({String? fullName, String? photoUrl}) profile;
     try {
-      name = await ref.read(demoAppProvider.notifier).lookupEmployeeLive(code);
+      profile = await ref
+          .read(demoAppProvider.notifier)
+          .lookupEmployeeProfileLive(code);
     } catch (_) {
       if (!mounted || seq != _lookupSeq || _codeCtrl.text.trim() != code) return;
       setState(() {
@@ -209,13 +211,14 @@ class _VmiUnifiedLoginScreenState extends ConsumerState<VmiUnifiedLoginScreen>
       });
       return;
     }
+    final name = profile.fullName;
     if (!mounted || seq != _lookupSeq || _codeCtrl.text.trim() != code) return;
     final lang = ref.read(demoAppProvider).language;
     setState(() {
       _lookingUp = false;
       _liveMatchedName = name;
       _liveMatchedCode = name != null ? code : null;
-      _livePhotoUrl = null; // Future-ready: populated when photo URLs exist.
+      _livePhotoUrl = name != null ? profile.photoUrl : null;
       _lookupError = name == null ? _msgCodeNotFound(lang) : null;
       if (name != null) {
         // Automatically move focus from Employee Code -> 4-digit PIN entry.

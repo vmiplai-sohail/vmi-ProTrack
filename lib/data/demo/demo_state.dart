@@ -533,12 +533,19 @@ class DemoAppNotifier extends Notifier<DemoAppState> {
     }
   }
 
-  Future<String?> lookupEmployeeLive(String code) async {
+  Future<({String? fullName, String? photoUrl})> lookupEmployeeProfileLive(
+    String code,
+  ) async {
     final kiosk = state.kiosk;
     if (kiosk == null) {
       throw StateError('Unenrolled browser: enroll this tablet first.');
     }
-    return _live.lookupEmployeeName(code, kiosk);
+    return _live.lookupEmployeeProfile(code, kiosk);
+  }
+
+  Future<String?> lookupEmployeeLive(String code) async {
+    final profile = await lookupEmployeeProfileLive(code);
+    return profile.fullName;
   }
 
   Future<void> refreshKioskStatus() async {

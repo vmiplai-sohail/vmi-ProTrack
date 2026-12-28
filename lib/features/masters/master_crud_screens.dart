@@ -724,7 +724,8 @@ class _EmployeeMasterScreenState extends ConsumerState<EmployeeMasterScreen> {
     final codeCtrl = TextEditingController(text: (existing?['employee_code'] ?? '').toString());
     final nameCtrl = TextEditingController(text: (existing?['full_name'] ?? '').toString());
     final desigCtrl = TextEditingController(text: (existing?['designation'] ?? 'Operator').toString());
-    final photoCtrl = TextEditingController(text: (existing?['profile_photo_url'] ?? '').toString());
+    // Photo path is managed strictly via fn_set_employee_photo (upload/remove)
+    // so clicking Save never overwrites a freshly uploaded photo back to NULL.
     var empType = (existing?['employment_type'] ?? 'direct').toString();
     String? buId = existing?['default_bu_id'] as String?;
     var contractorId = existing?['contractor_id'] as String?;
@@ -935,9 +936,6 @@ class _EmployeeMasterScreenState extends ConsumerState<EmployeeMasterScreen> {
                     'employee_code': codeCtrl.text.trim(),
                     'full_name': nameCtrl.text.trim(),
                     'designation': desigCtrl.text.trim(),
-                    'profile_photo_url': photoCtrl.text.trim().isEmpty
-                        ? null
-                        : photoCtrl.text.trim(),
                     'employment_type': empType,
                     'contractor_id': empType == 'contract' ? contractorId : null,
                     'default_bu_id': buId,

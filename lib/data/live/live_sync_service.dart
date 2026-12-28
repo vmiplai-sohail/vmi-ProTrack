@@ -140,7 +140,10 @@ class LiveBackendService {
     return const [];
   }
 
-  Future<String?> lookupEmployeeName(String employeeCode, KioskCredentials kiosk) async {
+  Future<({String? fullName, String? photoUrl})> lookupEmployeeProfile(
+    String employeeCode,
+    KioskCredentials kiosk,
+  ) async {
     final res = await _ctx.edgeFunction(
       'employee-pin-auth',
       {'action': 'lookup', 'employee_code': employeeCode.trim()},
@@ -149,7 +152,15 @@ class LiveBackendService {
         'x-device-secret': kiosk.deviceSecret,
       },
     );
-    return res['full_name'] as String?;
+    return (
+      fullName: res['full_name'] as String?,
+      photoUrl: res['photo_url'] as String?,
+    );
+  }
+
+  Future<String?> lookupEmployeeName(String employeeCode, KioskCredentials kiosk) async {
+    final profile = await lookupEmployeeProfile(employeeCode, kiosk);
+    return profile.fullName;
   }
 
   Future<KioskCredentials> enrollKiosk(String inviteToken) async {
