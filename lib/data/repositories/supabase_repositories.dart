@@ -70,6 +70,8 @@ class SupabaseClientContext {
     required this.config,
     required this.transport,
     this.accessToken,
+    this.refreshToken,
+    this.expiresAt,
   }) {
     config.validateOrThrow();
   }
@@ -77,6 +79,110 @@ class SupabaseClientContext {
   final RuntimeAppConfig config;
   final SupabaseTransport transport;
   String? accessToken;
+  String? refreshToken;
+  DateTime? expiresAt;
+  Future<bool>? _refreshInFlight;
+
+  void setSession({
+    required String? accessToken,
+    String? refreshToken,
+    int? expiresAtEpochSeconds,
+    DateTime? expiresAt,
+  }) {
+    this.accessToken = accessToken;
+    if (refreshToken != null && refreshToken.isNotEmpty) {
+      this.refreshToken = refreshToken;
+    } else if (accessToken == null) {
+      this.refreshToken = null;
+    }
+    if (expiresAt != null) {
+      this.expiresAt = expiresAt;
+    } else if (expiresAtEpochSeconds != null) {
+      this.expiresAt = DateTime.fromMillisecondsSinceEpoch(
+        expiresAtEpochSeconds * 1000,
+        isUtc: true,
+      );
+    } else if (accessToken == null) {
+      this.expiresAt = null;
+    }
+  }
+
+  void clearSession() {
+    accessToken = null;
+    refreshToken = null;
+    expiresAt = null;
+  }
+
+  bool get isTokenExpiringSoon {
+    final exp = expiresAt;
+    if (exp == null) return false;
+    return DateTime.now().toUtc().isAfter(
+          exp.toUtc().subtract(const Duration(seconds: 90)),
+        );
+  }
+
+  static bool isJwtExpiredResponse(int statusCode, dynamic data) {
+    if (statusCode != 401) return false;
+    final s = (data ?? '').toString().toLowerCase();
+    return s.contains('jwt expired') ||
+        s.contains('pgrst303') ||
+        s.contains('invalid session token') ||
+        s.contains('invalid jwt');
+  }
+
+  /// Proactively refreshes when < 90s remain (deduplicated across parallel calls).
+  Future<void> ensureFreshToken() async {
+    if (refreshToken != null && refreshToken!.isNotEmpty && isTokenExpiringSoon) {
+      await refreshAccessToken();
+    }
+  }
+
+  /// Exchanges the current refresh token for a fresh access/refresh token pair.
+  /// Deduplicated so parallel requests share ONE refresh call (never races!).
+  Future<bool> refreshAccessToken() {
+    final existing = _refreshInFlight;
+    if (existing != null) return existing;
+    final token = refreshToken;
+    if (token == null || token.isEmpty) return Future.value(false);
+
+    final fut = _doRefresh(token);
+    _refreshInFlight = fut;
+    fut.whenComplete(() => _refreshInFlight = null);
+    return fut;
+  }
+
+  Future<bool> _doRefresh(String token) async {
+    try {
+      final res = await transport.postJson(
+        '/auth/v1/token?grant_type=refresh_token',
+        body: {'refresh_token': token},
+        headers: {
+          'apikey': config.supabaseAnonKey,
+          'Content-Type': 'application/json',
+        },
+      );
+      if (res.statusCode >= 400 || res.data is! Map) {
+        return false;
+      }
+      final m = res.data as Map;
+      final newAccess = m['access_token'] as String?;
+      if (newAccess == null || newAccess.isEmpty) return false;
+      final newRefresh = m['refresh_token'] as String?;
+      final expSec = (m['expires_at'] as num?)?.toInt();
+      final expIn = (m['expires_in'] as num?)?.toInt();
+      setSession(
+        accessToken: newAccess,
+        refreshToken: newRefresh,
+        expiresAtEpochSeconds: expSec,
+        expiresAt: expSec == null && expIn != null
+            ? DateTime.now().toUtc().add(Duration(seconds: expIn))
+            : null,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Map<String, String> authHeaders([Map<String, String>? extra]) {
     return {
@@ -92,14 +198,25 @@ class SupabaseClientContext {
     String fnName,
     Map<String, dynamic> params,
   ) async {
-    final res = await transport.postJson(
+    await ensureFreshToken();
+    var res = await transport.postJson(
       '/rest/v1/rpc/$fnName',
       body: params,
       headers: authHeaders(),
     );
+    if (isJwtExpiredResponse(res.statusCode, res.data) &&
+        await refreshAccessToken()) {
+      res = await transport.postJson(
+        '/rest/v1/rpc/$fnName',
+        body: params,
+        headers: authHeaders(),
+      );
+    }
     if (res.statusCode >= 400) {
       throw RepositoryFailure(
-        res.data?.toString() ?? 'RPC $fnName failed',
+        isJwtExpiredResponse(res.statusCode, res.data)
+            ? 'Your session has expired. Please log out and sign in again.'
+            : (res.data?.toString() ?? 'RPC $fnName failed'),
         code: res.statusCode.toString(),
       );
     }
@@ -113,14 +230,32 @@ class SupabaseClientContext {
     Map<String, dynamic> body, {
     Map<String, String>? extraHeaders,
   }) async {
-    final res = await transport.postJson(
+    // Skip proactive refresh for unauthenticated login/enrollment endpoints.
+    final isAuthEndpoint = name == 'mgmt-username-auth' ||
+        name == 'employee-pin-auth' ||
+        (name == 'device-enroll' && body['action'] != 'create_invite');
+    if (!isAuthEndpoint) {
+      await ensureFreshToken();
+    }
+    var res = await transport.postJson(
       '/functions/v1/$name',
       body: body,
       headers: authHeaders(extraHeaders),
     );
+    if (!isAuthEndpoint &&
+        isJwtExpiredResponse(res.statusCode, res.data) &&
+        await refreshAccessToken()) {
+      res = await transport.postJson(
+        '/functions/v1/$name',
+        body: body,
+        headers: authHeaders(extraHeaders),
+      );
+    }
     if (res.statusCode >= 400) {
       throw RepositoryFailure(
-        res.data?.toString() ?? 'Edge Function $name failed',
+        (!isAuthEndpoint && isJwtExpiredResponse(res.statusCode, res.data))
+            ? 'Your session has expired. Please log out and sign in again.'
+            : (res.data?.toString() ?? 'Edge Function $name failed'),
         code: res.statusCode.toString(),
       );
     }

@@ -501,12 +501,19 @@ class DemoAppNotifier extends Notifier<DemoAppState> {
         auditLog: snap.auditLog,
       );
     } catch (e) {
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      final lower = msg.toLowerCase();
+      final isSessionExpired = lower.contains('jwt expired') ||
+          lower.contains('pgrst303') ||
+          lower.contains('session has expired');
       state = state.copyWith(
         isLiveLoading: false,
-        connectionMode: _isTransientNetworkError(e)
+        connectionMode: (!isSessionExpired && _isTransientNetworkError(e))
             ? ConnectionMode.offline
             : state.connectionMode,
-        liveError: e.toString(),
+        liveError: isSessionExpired
+            ? 'Your session has expired. Please log out and sign in again.'
+            : msg,
       );
     }
   }

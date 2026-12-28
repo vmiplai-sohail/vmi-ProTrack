@@ -84,12 +84,24 @@ class LiveBackendService {
     String path, [
     Map<String, String>? query,
   ]) async {
-    final res = await _ctx.transport.getJson(
+    await _ctx.ensureFreshToken();
+    var res = await _ctx.transport.getJson(
       path,
       query: query,
       headers: _ctx.authHeaders(),
     );
+    if (SupabaseClientContext.isJwtExpiredResponse(res.statusCode, res.data) &&
+        await _ctx.refreshAccessToken()) {
+      res = await _ctx.transport.getJson(
+        path,
+        query: query,
+        headers: _ctx.authHeaders(),
+      );
+    }
     if (res.statusCode >= 400) {
+      if (SupabaseClientContext.isJwtExpiredResponse(res.statusCode, res.data)) {
+        throw Exception('Your session has expired. Please log out and sign in again.');
+      }
       throw Exception('Supabase GET $path failed (HTTP ${res.statusCode})');
     }
     if (res.data is List) {
@@ -102,12 +114,24 @@ class LiveBackendService {
     String fnName, [
     Map<String, dynamic>? params,
   ]) async {
-    final res = await _ctx.transport.postJson(
+    await _ctx.ensureFreshToken();
+    var res = await _ctx.transport.postJson(
       '/rest/v1/rpc/$fnName',
       body: params ?? const {},
       headers: _ctx.authHeaders(),
     );
+    if (SupabaseClientContext.isJwtExpiredResponse(res.statusCode, res.data) &&
+        await _ctx.refreshAccessToken()) {
+      res = await _ctx.transport.postJson(
+        '/rest/v1/rpc/$fnName',
+        body: params ?? const {},
+        headers: _ctx.authHeaders(),
+      );
+    }
     if (res.statusCode >= 400) {
+      if (SupabaseClientContext.isJwtExpiredResponse(res.statusCode, res.data)) {
+        throw Exception('Your session has expired. Please log out and sign in again.');
+      }
       throw Exception('RPC $fnName failed (HTTP ${res.statusCode}): ${res.data}');
     }
     if (res.data is List) {
@@ -227,7 +251,11 @@ class LiveBackendService {
       if (res.statusCode >= 400) {
         throw Exception('Invalid username or password');
       }
-      _ctx.accessToken = res.data['access_token'] as String;
+      _ctx.setSession(
+        accessToken: res.data['access_token'] as String,
+        refreshToken: res.data['refresh_token'] as String?,
+        expiresAtEpochSeconds: (res.data['expires_at'] as num?)?.toInt(),
+      );
       _employeeSessionId = null;
       final userId = res.data['user']['id'] as String;
       final profRows = await _getList('/rest/v1/management_profiles', {
@@ -255,7 +283,11 @@ class LiveBackendService {
       'username': trimmed,
       'password': password,
     });
-    _ctx.accessToken = data['access_token'] as String;
+    _ctx.setSession(
+      accessToken: data['access_token'] as String,
+      refreshToken: data['refresh_token'] as String?,
+      expiresAtEpochSeconds: (data['expires_at'] as num?)?.toInt(),
+    );
     _employeeSessionId = null;
     return _buildMgmtSession(
       userId: data['user_id'] as String,
@@ -315,7 +347,7 @@ class LiveBackendService {
         await _ctx.transport.postJson('/auth/v1/logout', body: const {}, headers: _ctx.authHeaders());
       }
     } catch (_) {}
-    _ctx.accessToken = null;
+    _ctx.clearSession();
     _employeeSessionId = null;
   }
 

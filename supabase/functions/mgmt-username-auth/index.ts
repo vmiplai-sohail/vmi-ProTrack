@@ -91,6 +91,8 @@ Deno.serve(async (req) => {
 
     return json(200, {
       access_token: signedIn.session.access_token,
+      refresh_token: signedIn.session.refresh_token,
+      expires_at: signedIn.session.expires_at,
       user_id: profile.user_id,
       username: profile.username ?? profile.full_name,
       full_name: profile.full_name,
