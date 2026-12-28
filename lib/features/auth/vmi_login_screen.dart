@@ -396,6 +396,34 @@ class _VmiUnifiedLoginScreenState extends ConsumerState<VmiUnifiedLoginScreen>
     _adminDialogOpen = false;
   }
 
+  Future<void> _openEmployeePinResetModal() async {
+    final initialCode = _codeCtrl.text.trim();
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Close Reset PIN',
+      barrierColor: Colors.black.withValues(alpha: 0.36),
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (_, _, _) =>
+          _LiquidGlassEmployeePinResetModal(initialCode: initialCode),
+      transitionBuilder: (_, anim, _, child) {
+        final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.96, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+    if (!mounted) return;
+    setState(() {
+      _pin = '';
+      _loginError = null;
+    });
+  }
+
   Future<void> _openDeviceSetupModal() async {
     await showGeneralDialog<void>(
       context: context,
@@ -927,13 +955,43 @@ class _VmiUnifiedLoginScreenState extends ConsumerState<VmiUnifiedLoginScreen>
             },
             child: Column(
               children: [
-                Text(
-                  _localizedPinLabel(app.language),
-                  style: const TextStyle(
-                    color: Color(0xFF374151),
-                    fontSize: 12.0,
-                    fontWeight: FontWeight.w500,
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        _localizedPinLabel(app.language),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFF374151),
+                          fontSize: 12.0,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    InkWell(
+                      onTap: _openEmployeePinResetModal,
+                      borderRadius: BorderRadius.circular(4),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 2,
+                          vertical: 1,
+                        ),
+                        child: Text(
+                          _localizedResetPinLabel(app.language),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFF2563EB),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 SizedBox(height: veryCompact ? 7 : 9),
                 AnimatedBuilder(
@@ -1114,6 +1172,12 @@ class _VmiUnifiedLoginScreenState extends ConsumerState<VmiUnifiedLoginScreen>
         AppLanguage.en => 'Login',
         AppLanguage.hi => 'लॉगिन',
         AppLanguage.mr => 'लॉगिन',
+      };
+
+  String _localizedResetPinLabel(AppLanguage lang) => switch (lang) {
+        AppLanguage.en => 'Reset PIN?',
+        AppLanguage.hi => 'पिन रीसेट?',
+        AppLanguage.mr => 'पिन रीसेट?',
       };
 
   String _msgCodeNotFound(AppLanguage lang) => switch (lang) {
@@ -2534,6 +2598,321 @@ class _LiquidGlassDeviceSetupModalState
   }
 }
 
+class _LiquidGlassEmployeePinResetModal extends ConsumerStatefulWidget {
+  const _LiquidGlassEmployeePinResetModal({this.initialCode = ''});
+
+  final String initialCode;
+
+  @override
+  ConsumerState<_LiquidGlassEmployeePinResetModal> createState() =>
+      _LiquidGlassEmployeePinResetModalState();
+}
+
+class _LiquidGlassEmployeePinResetModalState
+    extends ConsumerState<_LiquidGlassEmployeePinResetModal> {
+  late final TextEditingController _codeCtrl;
+  final TextEditingController _currentPinCtrl = TextEditingController();
+  final TextEditingController _newPinCtrl = TextEditingController();
+  final TextEditingController _confirmPinCtrl = TextEditingController();
+  bool _obscure = true;
+  bool _loading = false;
+  bool _done = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _codeCtrl = TextEditingController(text: widget.initialCode);
+  }
+
+  @override
+  void dispose() {
+    _codeCtrl.dispose();
+    _currentPinCtrl.dispose();
+    _newPinCtrl.dispose();
+    _confirmPinCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_loading) return;
+    final code = _codeCtrl.text.trim();
+    final currentPin = _currentPinCtrl.text.trim();
+    final newPin = _newPinCtrl.text.trim();
+    final confirmPin = _confirmPinCtrl.text.trim();
+
+    if (code.isEmpty) {
+      setState(() => _error = 'Please enter your Employee Code.');
+      return;
+    }
+    if (!RegExp(r'^\d{4}$').hasMatch(currentPin)) {
+      setState(() => _error = 'Enter your 4-digit Current PIN.');
+      return;
+    }
+    if (!RegExp(r'^\d{4}$').hasMatch(newPin)) {
+      setState(() => _error = 'New PIN must be exactly 4 digits.');
+      return;
+    }
+    if (newPin != confirmPin) {
+      setState(() => _error = 'New PIN and Confirm PIN do not match.');
+      return;
+    }
+    if (newPin == currentPin) {
+      setState(() => _error = 'New PIN must be different from your current PIN.');
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    final String? err;
+    if (AppConfig.isDemo) {
+      err = ref.read(demoAppProvider.notifier).changeEmployeePinDemo(
+            employeeCode: code,
+            currentPin: currentPin,
+            newPin: newPin,
+          );
+    } else {
+      err = await ref.read(demoAppProvider.notifier).changeEmployeePinLive(
+            code: code,
+            currentPin: currentPin,
+            newPin: newPin,
+          );
+    }
+
+    if (!mounted) return;
+    if (err != null) {
+      setState(() {
+        _loading = false;
+        _error = err;
+      });
+      return;
+    }
+    setState(() {
+      _loading = false;
+      _done = true;
+      _currentPinCtrl.clear();
+      _newPinCtrl.clear();
+      _confirmPinCtrl.clear();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pinFormatters = <TextInputFormatter>[
+      FilteringTextInputFormatter.digitsOnly,
+      LengthLimitingTextInputFormatter(4),
+    ];
+
+    return Center(
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          width: 400,
+          margin: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(26, 22, 26, 22),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: Colors.black.withValues(alpha: 0.06),
+              width: 1.0,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF0F172A).withValues(alpha: 0.16),
+                blurRadius: 36,
+                offset: const Offset(0, 14),
+              ),
+            ],
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        color: const Color(0xFFEFF6FF),
+                      ),
+                      child: const Icon(
+                        Icons.pin_outlined,
+                        color: Color(0xFF2563EB),
+                        size: 19,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text(
+                        'Reset Employee PIN',
+                        style: TextStyle(
+                          color: Color(0xFF111827),
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close, color: Color(0xFF6B7280)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (_done) ...[
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFECFDF5),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFBBF7D0)),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(
+                          Icons.check_circle_rounded,
+                          color: Color(0xFF16A34A),
+                          size: 22,
+                        ),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Your PIN has been updated. Please sign in using your new 4-digit PIN.',
+                            style: TextStyle(
+                              color: Color(0xFF166534),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  _LiquidBlueLoginButton(
+                    label: 'Back to Login',
+                    loadingLabel: 'Closing...',
+                    loading: false,
+                    enabled: true,
+                    height: 43,
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ] else ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF3F4F6),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: const Text(
+                      'First time? Use your 4-digit Employee ID as Current PIN (e.g. ID 3 → 0003, ID 870 → 0870).',
+                      style: TextStyle(
+                        color: Color(0xFF374151),
+                        fontSize: 12,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _glassModalField(
+                    controller: _codeCtrl,
+                    label: 'Employee Code',
+                    icon: Icons.badge_outlined,
+                    autofocus: widget.initialCode.isEmpty,
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: 10),
+                  _glassModalField(
+                    controller: _currentPinCtrl,
+                    label: 'Current 4-digit PIN',
+                    icon: Icons.lock_outline_rounded,
+                    obscureText: _obscure,
+                    autofocus: widget.initialCode.isNotEmpty,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: pinFormatters,
+                    textInputAction: TextInputAction.next,
+                    trailing: IconButton(
+                      icon: Icon(
+                        _obscure
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        size: 18,
+                        color: const Color(0xFF6B7280),
+                      ),
+                      onPressed: () => setState(() => _obscure = !_obscure),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _glassModalField(
+                    controller: _newPinCtrl,
+                    label: 'New 4-digit PIN',
+                    icon: Icons.password_outlined,
+                    obscureText: _obscure,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: pinFormatters,
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: 10),
+                  _glassModalField(
+                    controller: _confirmPinCtrl,
+                    label: 'Confirm New 4-digit PIN',
+                    icon: Icons.check_circle_outline_rounded,
+                    obscureText: _obscure,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: pinFormatters,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _submit(),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      _error!,
+                      style: const TextStyle(
+                        color: Color(0xFFDC2626),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  _LiquidBlueLoginButton(
+                    label: 'Update PIN',
+                    loadingLabel: 'Updating...',
+                    loading: _loading,
+                    enabled: !_loading,
+                    height: 43,
+                    onPressed: _submit,
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Forgot your custom PIN? Ask your Plant Head / Admin to reset it from Master Data → Employees → Reset PIN.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Color(0xFF6B7280),
+                      fontSize: 11.5,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 Widget _glassModalField({
   Key? key,
   required TextEditingController controller,
@@ -2541,6 +2920,8 @@ Widget _glassModalField({
   required IconData icon,
   bool autofocus = false,
   bool obscureText = false,
+  TextInputType? keyboardType,
+  List<TextInputFormatter>? inputFormatters,
   TextInputAction? textInputAction,
   ValueChanged<String>? onSubmitted,
   Widget? trailing,
@@ -2573,6 +2954,8 @@ Widget _glassModalField({
             controller: controller,
             autofocus: autofocus,
             obscureText: obscureText,
+            keyboardType: keyboardType,
+            inputFormatters: inputFormatters,
             textInputAction: textInputAction,
             onSubmitted: onSubmitted,
             cursorColor: const Color(0xFF2563EB),

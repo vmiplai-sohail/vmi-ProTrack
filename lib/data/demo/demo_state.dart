@@ -280,11 +280,55 @@ class DemoAppNotifier extends Notifier<DemoAppState> {
     state = state.copyWith(recentPartIds: updated);
   }
 
-  bool loginEmployee(String employeeCode, String pin) {
+  /// In-memory custom PIN overrides for DEMO self-service reset verification.
+  final Map<String, String> _demoCustomPins = {};
+
+  /// Default 4-digit PIN derived from employee code, zero-padded to 4 digits.
+  /// Examples: "3" -> "0003", "870" -> "0870", "001" -> "0001", "12345" -> "2345".
+  static String? defaultPinForEmployeeCode(String code) {
+    final digits = code.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return null;
+    if (digits.length <= 4) return digits.padLeft(4, '0');
+    return digits.substring(digits.length - 4);
+  }
+
+  bool _verifyDemoPin(String code, String pin) {
+    final custom = _demoCustomPins[code];
+    if (custom != null) return pin == custom;
+    final defaultPin = defaultPinForEmployeeCode(code);
+    return pin == defaultPin || pin == '1234';
+  }
+
+  String? changeEmployeePinDemo({
+    required String employeeCode,
+    required String currentPin,
+    required String newPin,
+  }) {
+    final code = employeeCode.trim();
     final match = state.employees
-        .where((e) => e.code == employeeCode.trim() && e.isActive)
+        .where((e) => e.code == code && e.isActive)
         .firstOrNull;
-    if (match == null || pin != '1234') return false;
+    if (match == null) return 'Employee code not found.';
+    if (!RegExp(r'^\d{4}$').hasMatch(currentPin) ||
+        !RegExp(r'^\d{4}$').hasMatch(newPin)) {
+      return 'Both current PIN and new PIN must be 4 digits.';
+    }
+    if (currentPin == newPin) {
+      return 'New PIN must be different from your current PIN.';
+    }
+    if (!_verifyDemoPin(code, currentPin)) {
+      return 'Current PIN is incorrect.';
+    }
+    _demoCustomPins[code] = newPin;
+    return null;
+  }
+
+  bool loginEmployee(String employeeCode, String pin) {
+    final code = employeeCode.trim();
+    final match = state.employees
+        .where((e) => e.code == code && e.isActive)
+        .firstOrNull;
+    if (match == null || !_verifyDemoPin(code, pin)) return false;
     final session = AuthenticatedSession(
       userId: match.id,
       fullName: match.name,
@@ -536,6 +580,28 @@ class DemoAppNotifier extends Notifier<DemoAppState> {
       final msg = e.toString().replaceFirst('Exception: ', '');
       state = state.copyWith(isLiveLoading: false, liveError: msg);
       return msg;
+    }
+  }
+
+  Future<String?> changeEmployeePinLive({
+    required String code,
+    required String currentPin,
+    required String newPin,
+  }) async {
+    final kiosk = state.kiosk;
+    if (kiosk == null) {
+      return 'This tablet is not authorized. Ask your administrator to enroll it first.';
+    }
+    try {
+      await _live.changeEmployeePin(
+        employeeCode: code,
+        currentPin: currentPin,
+        newPin: newPin,
+        kiosk: kiosk,
+      );
+      return null;
+    } catch (e) {
+      return e.toString().replaceFirst('Exception: ', '');
     }
   }
 

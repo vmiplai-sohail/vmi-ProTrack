@@ -46,6 +46,40 @@ async function sha256Hex(value: string): Promise<string> {
   return toHex(new Uint8Array(hash));
 }
 
+const PBKDF2_ITERATIONS = 210_000;
+
+async function hashPin(pin: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(pin),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const derived = new Uint8Array(
+    await crypto.subtle.deriveBits(
+      { name: "PBKDF2", salt, iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
+      key,
+      256,
+    ),
+  );
+  return `pbkdf2_sha256$${PBKDF2_ITERATIONS}$${toHex(salt)}$${toHex(derived)}`;
+}
+
+/**
+ * Default 4-digit PIN derived from employee code, zero-padded to 4 digits.
+ * Examples: "3" -> "0003", "870" -> "0870", "001" -> "0001", "12345" -> "2345".
+ * Used ONLY until the employee has a persisted PBKDF2 hash in
+ * app_private.employee_authentication (no permanent backdoor after reset!).
+ */
+function defaultPinFromCode(code: string): string | null {
+  const digits = code.replace(/\D/g, "");
+  if (digits.length === 0) return null;
+  if (digits.length <= 4) return digits.padStart(4, "0");
+  return digits.slice(-4);
+}
+
 async function verifyPbkdf2(pin: string, stored: string): Promise<boolean> {
   const parts = stored.split("$");
   if (parts.length !== 4 || parts[0] !== "pbkdf2_sha256") return false;
@@ -170,10 +204,9 @@ Deno.serve(async (req) => {
       });
     }
 
-    // 4. Full PIN login
-    const pin = String(body.pin ?? "").trim();
-    if (!/^\d{4}$/.test(pin)) {
-      return json(400, { error: "Valid 4-digit numeric PIN is required" });
+    // 4. Shared employee + BU + auth-record resolution for `login` and `change_pin`
+    if (action !== "login" && action !== "change_pin") {
+      return json(400, { error: "Unsupported action" });
     }
 
     const { data: org } = await admin
@@ -240,31 +273,120 @@ Deno.serve(async (req) => {
       p_employee_id: employee.id,
     });
     const authRec = Array.isArray(authRows) ? authRows[0] : null;
-    if (!authRec) return await genericFail("pin_not_configured");
-    if (authRec.locked_until && new Date(authRec.locked_until).getTime() > Date.now()) {
+    if (authRec?.locked_until && new Date(authRec.locked_until).getTime() > Date.now()) {
       return json(423, { error: "Account temporarily locked due to repeated failed PIN attempts" });
     }
 
-    const validPin = await verifyPbkdf2(pin, authRec.pin_hash);
-    if (!validPin) {
-      const nextFailed = (authRec.failed_attempts ?? 0) + 1;
-      const lockedUntil = nextFailed >= maxAttempts
-        ? new Date(Date.now() + lockoutMinutes * 60_000).toISOString()
-        : null;
-      await admin.rpc("srv_update_employee_failures", {
+    // Verify candidate PIN against persisted PBKDF2 hash, OR (only when no PIN
+    // record exists yet) against zero-padded Employee ID default PIN.
+    const verifyCandidatePin = async (candidate: string): Promise<{ ok: boolean; usedDefault: boolean }> => {
+      if (authRec) {
+        return { ok: await verifyPbkdf2(candidate, authRec.pin_hash), usedDefault: false };
+      }
+      const fallback = defaultPinFromCode(employee.employee_code);
+      if (!fallback) return { ok: false, usedDefault: false };
+      const enc = new TextEncoder();
+      return { ok: timingSafeEqual(enc.encode(candidate), enc.encode(fallback)), usedDefault: true };
+    };
+
+    const recordMismatch = async () => {
+      if (authRec) {
+        const nextFailed = (authRec.failed_attempts ?? 0) + 1;
+        const lockedUntil = nextFailed >= maxAttempts
+          ? new Date(Date.now() + lockoutMinutes * 60_000).toISOString()
+          : null;
+        await admin.rpc("srv_update_employee_failures", {
+          p_employee_id: employee.id,
+          p_failed_attempts: nextFailed,
+          p_locked_until: lockedUntil,
+        });
+        return await genericFail(lockedUntil ? "pin_mismatch_locked" : "pin_mismatch");
+      }
+      return await genericFail("default_pin_mismatch");
+    };
+
+    // 4a. Self-service employee PIN reset/change (requires current PIN or first-time default ID PIN)
+    if (action === "change_pin") {
+      const currentPin = String(body.current_pin ?? "").trim();
+      const newPin = String(body.new_pin ?? "").trim();
+      if (!/^\d{4}$/.test(currentPin) || !/^\d{4}$/.test(newPin)) {
+        return json(400, { error: "Both current PIN and new PIN must be 4 digits." });
+      }
+      if (newPin === currentPin) {
+        return json(400, { error: "New PIN must be different from your current PIN." });
+      }
+      const check = await verifyCandidatePin(currentPin);
+      if (!check.ok) {
+        if (!authRec && !defaultPinFromCode(employee.employee_code)) {
+          return await genericFail("pin_not_configured");
+        }
+        return await recordMismatch();
+      }
+      const newHash = await hashPin(newPin);
+      const { error: upErr } = await admin.rpc("srv_upsert_employee_auth", {
         p_employee_id: employee.id,
-        p_failed_attempts: nextFailed,
-        p_locked_until: lockedUntil,
+        p_pin_hash: newHash,
+        p_failed_attempts: 0,
+        p_locked_until: null,
+        p_updated_by: null,
       });
-      return await genericFail(lockedUntil ? "pin_mismatch_locked" : "pin_mismatch");
+      if (upErr) {
+        return json(500, { error: "Could not update your PIN. Please try again." });
+      }
+      await admin.rpc("srv_end_all_employee_sessions", {
+        p_employee_id: employee.id,
+        p_reason: "self_pin_change",
+      });
+      await admin.rpc("srv_record_auth_attempt", {
+        p_employee_code: employeeCode,
+        p_device_id: deviceId,
+        p_succeeded: true,
+        p_reason: "self_pin_change",
+      });
+      await admin.from("audit_events").insert({
+        actor_employee_id: employee.id,
+        actor_role: "employee",
+        action: "employee.pin_changed_self",
+        entity_type: "employees",
+        entity_id: employee.id,
+        device_id: deviceId,
+        revised_value: { employee_code: employee.employee_code, sessions_invalidated: true },
+      });
+      return json(200, { ok: true, message: "PIN updated successfully." });
     }
 
-    // Success: reset failure counters
-    await admin.rpc("srv_update_employee_failures", {
-      p_employee_id: employee.id,
-      p_failed_attempts: 0,
-      p_locked_until: null,
-    });
+    // 4b. Full PIN login
+    const pin = String(body.pin ?? "").trim();
+    if (!/^\d{4}$/.test(pin)) {
+      return json(400, { error: "Valid 4-digit numeric PIN is required" });
+    }
+
+    const check = await verifyCandidatePin(pin);
+    if (!check.ok) {
+      if (!authRec && !defaultPinFromCode(employee.employee_code)) {
+        return await genericFail("pin_not_configured");
+      }
+      return await recordMismatch();
+    }
+
+    // First successful login with default Employee ID PIN: immediately hash & persist
+    // so the employee now has a real PBKDF2-SHA256 credential row with full lockout protection!
+    if (check.usedDefault) {
+      const initialHash = await hashPin(pin);
+      await admin.rpc("srv_upsert_employee_auth", {
+        p_employee_id: employee.id,
+        p_pin_hash: initialHash,
+        p_failed_attempts: 0,
+        p_locked_until: null,
+        p_updated_by: null,
+      });
+    } else {
+      await admin.rpc("srv_update_employee_failures", {
+        p_employee_id: employee.id,
+        p_failed_attempts: 0,
+        p_locked_until: null,
+      });
+    }
     await admin.rpc("srv_record_auth_attempt", {
       p_employee_code: employeeCode,
       p_device_id: deviceId,

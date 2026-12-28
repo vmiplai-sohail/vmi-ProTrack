@@ -187,6 +187,29 @@ class LiveBackendService {
     return (session: session, employee: emp);
   }
 
+  /// Self-service employee PIN change / first-time reset using current PIN
+  /// (or zero-padded Employee ID default PIN when not yet customized).
+  Future<void> changeEmployeePin({
+    required String employeeCode,
+    required String currentPin,
+    required String newPin,
+    required KioskCredentials kiosk,
+  }) async {
+    await _ctx.edgeFunction(
+      'employee-pin-auth',
+      {
+        'action': 'change_pin',
+        'employee_code': employeeCode.trim(),
+        'current_pin': currentPin.trim(),
+        'new_pin': newPin.trim(),
+      },
+      extraHeaders: {
+        'x-device-id': kiosk.deviceId,
+        'x-device-secret': kiosk.deviceSecret,
+      },
+    );
+  }
+
   /// Stage 3.1: Username + Password sign-in via `mgmt-username-auth` Edge Function.
   /// Case-insensitive trimmed username; case-sensitive password; zero email shown.
   Future<AuthenticatedSession> loginManagement(String username, String password) async {
