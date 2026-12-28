@@ -298,6 +298,13 @@ class _VmiUnifiedLoginScreenState extends ConsumerState<VmiUnifiedLoginScreen>
         AppLanguage.en => 'Account temporarily locked. Try again later.',
       };
     }
+    if (lower.contains('business unit') || lower.contains('not been assigned')) {
+      return switch (lang) {
+        AppLanguage.hi => 'आपकी बिज़नेस यूनिट असाइन नहीं की गई है। सुपरवाइज़र से संपर्क करें।',
+        AppLanguage.mr => 'तुमचे बिझनेस युनिट नेमलेले नाही. सुपरवायझरशी संपर्क साधा.',
+        AppLanguage.en => 'Business unit not assigned. Contact your supervisor.',
+      };
+    }
     if (lower.contains('device') && lower.contains('not authorized')) {
       return _msgDeviceUnauthorized(lang);
     }
@@ -312,6 +319,11 @@ class _VmiUnifiedLoginScreenState extends ConsumerState<VmiUnifiedLoginScreen>
     }
     if (lower.contains('not found') || lower.contains('invalid employee')) {
       return _msgCodeNotFound(lang);
+    }
+    if (lower.contains('different') ||
+        lower.contains('too many') ||
+        lower.contains('4 digits')) {
+      return err.toString().replaceFirst('Exception: ', '');
     }
     return _msgIncorrectPin(lang);
   }
