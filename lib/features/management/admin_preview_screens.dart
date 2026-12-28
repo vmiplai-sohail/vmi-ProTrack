@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -175,11 +176,28 @@ class _MasterDataHubScreenState extends ConsumerState<MasterDataHubScreen> {
 }
 
 /// Screen #14: Business Unit Activation Settings
-class BusinessUnitSettingsScreen extends ConsumerWidget {
+class BusinessUnitSettingsScreen extends ConsumerStatefulWidget {
   const BusinessUnitSettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BusinessUnitSettingsScreen> createState() =>
+      _BusinessUnitSettingsScreenState();
+}
+
+class _BusinessUnitSettingsScreenState
+    extends ConsumerState<BusinessUnitSettingsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!AppConfig.isDemo && ref.read(demoAppProvider).businessUnits.isEmpty) {
+        ref.read(demoAppProvider.notifier).refreshLive();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final app = ref.watch(demoAppProvider);
 
     return ManagementScaffold(
@@ -194,7 +212,49 @@ class BusinessUnitSettingsScreen extends ConsumerWidget {
               message:
                   'Exact company display names preserved. Inactive units keep master data & history, remain hidden from employees, and block new jobs.',
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+            if (app.isLiveLoading) ...[
+              const LinearProgressIndicator(),
+              const SizedBox(height: 12),
+            ],
+            if (!AppConfig.isDemo && app.liveError != null) ...[
+              InfoNoticeBar(
+                message: 'Could not load business units: ${app.liveError}',
+                color: AppColors.red,
+                backgroundColor: AppColors.redSoft,
+                icon: Icons.error_outline,
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () =>
+                    ref.read(demoAppProvider.notifier).refreshLive(),
+                icon: const Icon(Icons.refresh, size: 17),
+                label: const Text('Retry'),
+              ),
+              const SizedBox(height: 12),
+            ] else if (!app.isLiveLoading && app.businessUnits.isEmpty) ...[
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.factory_outlined, color: AppColors.textMuted),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Text('No business units loaded yet. Click Refresh to reload from server.'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            ref.read(demoAppProvider.notifier).refreshLive(),
+                        icon: const Icon(Icons.refresh, size: 17),
+                        label: const Text('Refresh'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 4),
             for (final bu in app.businessUnits) ...[
               Card(
                 child: Padding(
@@ -225,7 +285,7 @@ class BusinessUnitSettingsScreen extends ConsumerWidget {
                               ),
                             ),
                             Text(
-                              'Code: ${bu.code} • Open Jobs: ${bu.openJobsCount} • ${bu.lastUpdatedLabel}',
+                              '${bu.code.isNotEmpty ? 'Code: ${bu.code} • ' : ''}Open Jobs: ${bu.openJobsCount} • ${bu.lastUpdatedLabel}',
                               style: const TextStyle(
                                 fontSize: 12.5,
                                 color: AppColors.textSecondary,
@@ -264,9 +324,15 @@ class BusinessUnitSettingsScreen extends ConsumerWidget {
                             final err = await ref
                                 .read(demoAppProvider.notifier)
                                 .toggleBusinessUnitLive(bu, next);
-                            if (err != null && context.mounted) {
+                            if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(err)),
+                                SnackBar(
+                                  content: Text(err ??
+                                      '${bu.name} ${next ? 'activated' : 'deactivated'}.'),
+                                  backgroundColor: err != null
+                                      ? AppColors.red
+                                      : AppColors.green,
+                                ),
                               );
                             }
                             return;
@@ -289,12 +355,169 @@ class BusinessUnitSettingsScreen extends ConsumerWidget {
   }
 }
 
-/// Screen #15: Registered Tablet Management Preview
-class RegisteredTabletsScreen extends ConsumerWidget {
+/// Screen #15: Registered Tablet Management
+class RegisteredTabletsScreen extends ConsumerStatefulWidget {
   const RegisteredTabletsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<RegisteredTabletsScreen> createState() =>
+      _RegisteredTabletsScreenState();
+}
+
+class _RegisteredTabletsScreenState
+    extends ConsumerState<RegisteredTabletsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!AppConfig.isDemo && ref.read(demoAppProvider).businessUnits.isEmpty) {
+        ref.read(demoAppProvider.notifier).refreshLive();
+      }
+    });
+  }
+
+  Future<void> _openCreateInviteDialog(DemoAppState app) async {
+    final activeBus = app.businessUnits.where((b) => b.isActive).toList();
+    if (activeBus.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Activate at least one Business Unit before enrolling a tablet.'),
+          backgroundColor: AppColors.red,
+        ),
+      );
+      return;
+    }
+    String selectedBuId = activeBus.first.id;
+    final labelCtrl = TextEditingController(
+      text: 'Shop-Floor Tablet ${app.devices.length + 1}',
+    );
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Enroll New Tablet'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: selectedBuId,
+                  decoration: const InputDecoration(
+                    labelText: 'Business Unit',
+                    isDense: true,
+                  ),
+                  items: activeBus
+                      .map((b) => DropdownMenuItem(
+                            value: b.id,
+                            child: Text(b.name),
+                          ))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setDlg(() => selectedBuId = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: labelCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Tablet Name / Label',
+                    hintText: 'e.g. Machining Tablet 01',
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.qr_code_2, size: 17),
+              label: const Text('Generate Code'),
+              onPressed: () {
+                if (labelCtrl.text.trim().length < 3) return;
+                Navigator.pop(ctx, true);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final label = labelCtrl.text.trim();
+    final tok = await ref
+        .read(demoAppProvider.notifier)
+        .createDeviceInviteLive(selectedBuId, label);
+    if (!mounted) return;
+    if (tok == null) {
+      final err = ref.read(demoAppProvider).liveError ??
+          'Could not generate enrollment token.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err), backgroundColor: AppColors.red),
+      );
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('One-Time Enrollment Code'),
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Valid for 60 minutes for "$label". Enter this code on the tablet login screen under Authorize Device.',
+                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: SelectableText(
+                  tok,
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          OutlinedButton.icon(
+            icon: const Icon(Icons.copy, size: 16),
+            label: const Text('Copy Code'),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: tok));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Enrollment code copied!')),
+              );
+            },
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final app = ref.watch(demoAppProvider);
 
     return ManagementScaffold(
@@ -312,39 +535,38 @@ class RegisteredTabletsScreen extends ConsumerWidget {
               backgroundColor: AppColors.orangeSoft,
               icon: Icons.security_outlined,
             ),
-            if (!AppConfig.isDemo &&
-                app.businessUnits.any((b) => b.isActive)) ...[
+            if (app.isLiveLoading) ...[
+              const SizedBox(height: 10),
+              const LinearProgressIndicator(),
+            ],
+            if (!AppConfig.isDemo && app.liveError != null) ...[
               const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton.icon(
-                  icon: const Icon(Icons.qr_code_2),
-                  label: const Text('Generate Enrollment Invite'),
-                  onPressed: () async {
-                    final bu = app.businessUnits.firstWhere((b) => b.isActive);
-                    final tok = await ref
-                        .read(demoAppProvider.notifier)
-                        .createDeviceInviteLive(
-                          bu.id,
-                          '[DEV] Browser Tablet ${app.devices.length + 1}',
-                        );
-                    if (tok != null && context.mounted) {
-                      showDialog(
-                        context: context,
-                        builder: (ctx) => AlertDialog(
-                          title: const Text('One-Time Enrollment Token'),
-                          content: SelectableText(tok),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(ctx),
-                              child: const Text('Close'),
-                            ),
-                          ],
-                        ),
-                      );
-                    }
-                  },
-                ),
+              InfoNoticeBar(
+                message: 'Error: ${app.liveError}',
+                color: AppColors.red,
+                backgroundColor: AppColors.redSoft,
+                icon: Icons.error_outline,
+              ),
+            ],
+            if (!AppConfig.isDemo) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                alignment: WrapAlignment.end,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        ref.read(demoAppProvider.notifier).refreshLive(),
+                    icon: const Icon(Icons.refresh, size: 17),
+                    label: const Text('Refresh'),
+                  ),
+                  FilledButton.icon(
+                    icon: const Icon(Icons.qr_code_2),
+                    label: const Text('Generate Enrollment Invite'),
+                    onPressed: () => _openCreateInviteDialog(app),
+                  ),
+                ],
               ),
             ],
             if (AppConfig.environment == AppEnv.dev &&
@@ -398,6 +620,25 @@ class RegisteredTabletsScreen extends ConsumerWidget {
               ),
             ],
             const SizedBox(height: 16),
+            if (!app.isLiveLoading && app.devices.isEmpty)
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Row(
+                    children: [
+                      Icon(Icons.tablet_android_outlined,
+                          size: 28, color: AppColors.textMuted),
+                      SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'No tablets enrolled yet. Click "Generate Enrollment Invite" above to create a one-time code and authorize a shop-floor tablet.',
+                          style: TextStyle(color: AppColors.textSecondary),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             for (final d in app.devices) ...[
               Card(
                 child: Padding(
@@ -467,34 +708,58 @@ class RegisteredTabletsScreen extends ConsumerWidget {
                                 style: FilledButton.styleFrom(
                                   backgroundColor: AppColors.green,
                                 ),
-                                onPressed: () => !AppConfig.isDemo
-                                    ? ref
+                                onPressed: () async {
+                                  if (!AppConfig.isDemo) {
+                                    final err = await ref
                                         .read(demoAppProvider.notifier)
                                         .setDeviceStatusLive(
                                           d.id,
                                           'authorized',
                                           'Authorized by Plant Head',
-                                        )
-                                    : ref
-                                        .read(demoAppProvider.notifier)
-                                        .setDeviceStatus(d, 'authorized'),
+                                        );
+                                    if (context.mounted && err != null) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(err),
+                                          backgroundColor: AppColors.red,
+                                        ),
+                                      );
+                                    }
+                                    return;
+                                  }
+                                  ref
+                                      .read(demoAppProvider.notifier)
+                                      .setDeviceStatus(d, 'authorized');
+                                },
                                 child: const Text('Authorize'),
                               )
                             : OutlinedButton(
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: AppColors.red,
                                 ),
-                                onPressed: () => !AppConfig.isDemo
-                                    ? ref
+                                onPressed: () async {
+                                  if (!AppConfig.isDemo) {
+                                    final err = await ref
                                         .read(demoAppProvider.notifier)
                                         .setDeviceStatusLive(
                                           d.id,
                                           'revoked',
                                           'Revoked by Plant Head',
-                                        )
-                                    : ref
-                                        .read(demoAppProvider.notifier)
-                                        .setDeviceStatus(d, 'revoked'),
+                                        );
+                                    if (context.mounted && err != null) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text(err),
+                                          backgroundColor: AppColors.red,
+                                        ),
+                                      );
+                                    }
+                                    return;
+                                  }
+                                  ref
+                                      .read(demoAppProvider.notifier)
+                                      .setDeviceStatus(d, 'revoked');
+                                },
                                 child: const Text('Revoke'),
                               ),
                       ),

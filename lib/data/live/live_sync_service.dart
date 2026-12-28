@@ -502,7 +502,7 @@ class LiveBackendService {
     final partFuture = _getList('/rest/v1/parts', {'order': 'part_number.asc', 'limit': '200'});
     final opFuture = _getList('/rest/v1/operations', {'order': 'operation_code.asc'});
     final machFuture = _getList('/rest/v1/machines', {'order': 'machine_number.asc'});
-    final empFuture = _getList('/rest/v1/employees', {'order': 'employee_code.asc', 'limit': '100'});
+    final empFuture = _getList('/rest/v1/employees', {'order': 'employee_code.asc', 'limit': '500'});
     final batchFuture = _getList('/rest/v1/production_batches', {'order': 'created_at.desc', 'limit': '100'});
     final tplFuture = _getList('/rest/v1/inspection_templates', {'select': 'id,part_operation_id,part_operations(part_id,operation_id),inspection_template_revisions(id,revision_no,drawing_revision,inspection_parameters(id,param_no,balloon_no,param_name,observation_type,nominal_value,lower_tolerance,upper_tolerance,unit,is_ctq,is_mandatory,decimal_precision))'});
     final ratesFuture = (canFin || isEmp)
@@ -669,17 +669,20 @@ class LiveBackendService {
       isActive: m['is_active'] as bool? ?? true,
     )).toList();
 
-    final employees = empRows.map((e) => Employee(
-      id: e['id'] as String,
-      code: e['employee_code'] as String,
-      name: e['full_name'] as String,
-      designation: (e['designation'] as String?) ?? 'Operator',
-      isContract: e['employment_type'] == 'contract',
-      contractorId: e['contractor_id'] as String?,
-      defaultBuId: e['default_bu_id'] as String,
-      authorizedBuIds: [e['default_bu_id'] as String],
-      isActive: e['is_active'] as bool? ?? true,
-    )).toList();
+    final employees = empRows.map((e) {
+      final defaultBu = (e['default_bu_id'] as String?) ?? '';
+      return Employee(
+        id: e['id'] as String,
+        code: e['employee_code'] as String,
+        name: e['full_name'] as String,
+        designation: (e['designation'] as String?) ?? 'Operator',
+        isContract: e['employment_type'] == 'contract',
+        contractorId: e['contractor_id'] as String?,
+        defaultBuId: defaultBu,
+        authorizedBuIds: defaultBu.isEmpty ? const [] : [defaultBu],
+        isActive: e['is_active'] as bool? ?? true,
+      );
+    }).toList();
 
     final batches = batchRows.map((b) {
       final mid = b['machine_id'] as String;
@@ -696,7 +699,10 @@ class LiveBackendService {
         partNumber: (partById[pid]?['part_number'] as String?) ?? '',
         operationId: oid,
         operationName: (opById[oid]?['operation_name'] as String?) ?? '',
-        setupCode: b['setup_id']?.toString().substring(0, 8) ?? 'SETUP',
+        setupCode: (() {
+          final raw = b['setup_id']?.toString() ?? '';
+          return raw.length >= 8 ? raw.substring(0, 8) : (raw.isEmpty ? 'SETUP' : raw);
+        })(),
         drawingRevision: (b['drawing_revision'] as String?) ?? 'R01',
         templateRevision: 'R01',
         createdAt: _parseDate(b['created_at']),
@@ -928,7 +934,10 @@ class LiveBackendService {
         jobCode: matchedJob?.jobCode ?? '',
         batchId: ir['batch_id'] as String,
         displayBatchNumber: matchedJob?.displayBatchNumber ?? '',
-        setupCode: ir['setup_id']?.toString().substring(0, 8) ?? 'SETUP',
+        setupCode: (() {
+          final raw = ir['setup_id']?.toString() ?? '';
+          return raw.length >= 8 ? raw.substring(0, 8) : (raw.isEmpty ? 'SETUP' : raw);
+        })(),
         employeeName: (empById[empId]?['full_name'] as String?) ?? matchedJob?.employeeName ?? '',
         employeeCode: (empById[empId]?['employee_code'] as String?) ?? matchedJob?.employeeCode ?? '',
         buId: ir['business_unit_id'] as String,
