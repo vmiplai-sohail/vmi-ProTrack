@@ -54,18 +54,32 @@ supabase/.branches/
 *service_account*.json
 *credentials*.json
 
-# Backups, operational data exports, drawings, review screenshots & scratch files
+# Backups, private company data exports & operational files
 *_Backups/
+*Employee_List*.xlsx
+*Employee*Data*.xlsx
+*Production*Export*.xlsx
+
+# Generated review, screenshot, PDF, ZIP & automation artifacts (targeted)
 Stage_*_Review/
 Stage_*_Review/*.zip
 Stage_*_Verification/
 Stage_*_Verification/*.zip
 Stage_3_Individual_Excel_Templates.zip
 VMIPL_ProTrack_Master*.xlsx
+VMIPL_ProTrack_*_Guide.pdf
 VMI_ProTrack_*_Review/
 VMI_ProTrack_*_Evidence/
 VMI_ProTrack_Factory_Readiness_Final/
-VMI_ProTrack_Production_Release_V1/Verification_Screenshots/
-VMI_ProTrack_Production_Release_V1/PDF_User_Guides/
-VMI_ProTrack_Production_Release_V1/*.pdf
+VMI_ProTrack_Final_Implementation/
+VMI_ProTrack_Production_Release_V1/
+docs/User_Manuals/*.pdf
 scratch/
+*.tmp
+*.bak
+playwright-report/
+test-results/
+debug_*.png
+diag_*.png
+*_Verification/
+*_Screenshots/

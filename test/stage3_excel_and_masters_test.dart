@@ -53,8 +53,10 @@ void main() {
     expect(joinedShifts.contains('DAY'), isTrue);
     expect(joinedShifts.contains('NIGHT'), isTrue);
 
-    // Save real in-app generated deliverable at repo root
-    File('VMIPL_ProTrack_Master_Data.xlsx').writeAsBytesSync(bytes);
+    // Verify generated workbook writes cleanly to temp storage (keeps repo root clean)
+    final tmp = Directory.systemTemp.createTempSync('vmi_s3_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    File('${tmp.path}/VMIPL_ProTrack_Master_Data.xlsx').writeAsBytesSync(bytes);
   });
 
   test('Sample Master Workbook validates with ZERO blocking errors & writes deliverable', () {
@@ -79,7 +81,9 @@ void main() {
     final partSheet = parsed.sheetByName('06_Parts')!;
     expect(partSheet.rows.any((r) => r.contains('70008731AA')), isTrue);
 
-    File('VMIPL_ProTrack_Master_Data_Sample.xlsx').writeAsBytesSync(bytes);
+    final tmp = Directory.systemTemp.createTempSync('vmi_s3_sample_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    File('${tmp.path}/VMIPL_ProTrack_Master_Data_Sample.xlsx').writeAsBytesSync(bytes);
   });
 
   test('Generates Stage_3_Individual_Excel_Templates.zip with all 24 individual sheets', () {
@@ -92,7 +96,9 @@ void main() {
       archive.addFile(ArchiveFile('${spec.name}_Blank.xlsx', bytes.length, bytes));
     }
     final zipBytes = Uint8List.fromList(ZipEncoder().encode(archive));
-    File('Stage_3_Individual_Excel_Templates.zip').writeAsBytesSync(zipBytes);
+    final tmp = Directory.systemTemp.createTempSync('vmi_s3_zip_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    File('${tmp.path}/Stage_3_Individual_Excel_Templates.zip').writeAsBytesSync(zipBytes);
     expect(zipBytes.length, greaterThan(10000));
   });
 

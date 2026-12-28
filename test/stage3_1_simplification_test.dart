@@ -47,7 +47,9 @@ void main() {
     expect(visible.length, 5);
     expect(visible.map((s) => s.name).toList(), SimpleWorkbookSpec.sheetNames);
 
-    File('VMIPL_ProTrack_Master.xlsx').writeAsBytesSync(bytes);
+    final tmp = Directory.systemTemp.createTempSync('vmi_s31_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    File('${tmp.path}/VMIPL_ProTrack_Master.xlsx').writeAsBytesSync(bytes);
   });
 
   test('Sample 5-sheet Workbook validates with ZERO errors & writes deliverable', () {
@@ -71,7 +73,9 @@ void main() {
     final allText = parsed.sheets.expand((s) => s.rows).expand((r) => r).join(' ');
     expect(allText.contains('INST-03'), isFalse);
 
-    File('VMIPL_ProTrack_Master_Sample.xlsx').writeAsBytesSync(bytes);
+    final tmp = Directory.systemTemp.createTempSync('vmi_s31_sample_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    File('${tmp.path}/VMIPL_ProTrack_Master_Sample.xlsx').writeAsBytesSync(bytes);
   });
 
   test('Export includes FPI Templates & Parameters (fixes Stage 3 export bug!)', () {
