@@ -256,8 +256,9 @@ class _PlantHeadDashboardScreenState
                         title: 'Pending Approval (Combined)',
                         value: AppFormatters.inrFromPaise(
                             sum.pendingEarningsPaise),
-                        subtitle:
-                            'QC: ${AppFormatters.inrFromPaise(pendingQcPaise, trimZeroDecimals: true)} • Sup: ${AppFormatters.inrFromPaise(pendingSupPaise, trimZeroDecimals: true)}',
+                        subtitle: sum.unpostedEstimatePaise > 0
+                            ? 'QC: ${AppFormatters.inrFromPaise(pendingQcPaise, trimZeroDecimals: true)} • Sup: ${AppFormatters.inrFromPaise(pendingSupPaise, trimZeroDecimals: true)} • Submitted: ${AppFormatters.inrFromPaise(sum.unpostedEstimatePaise, trimZeroDecimals: true)}'
+                            : 'QC: ${AppFormatters.inrFromPaise(pendingQcPaise, trimZeroDecimals: true)} • Sup: ${AppFormatters.inrFromPaise(pendingSupPaise, trimZeroDecimals: true)}',
                         icon: Icons.hourglass_top,
                         accent: AppColors.orange,
                         onTap: () =>

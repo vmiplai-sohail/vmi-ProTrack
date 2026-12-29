@@ -218,8 +218,11 @@ class EmployeeDashboardScreen extends ConsumerWidget {
                           child: KpiCard(
                             title: s.pendingEarningsLabel,
                             value: AppFormatters.inrFromPaise(
-                                monthSum.pendingEarningsPaise),
-                            subtitle: s.awaitingApproval,
+                                monthSum.pendingEarningsPaise +
+                                    monthSum.unpostedEstimatePaise),
+                            subtitle: monthSum.unpostedEstimatePaise > 0
+                                ? '${monthSum.pendingCount + monthSum.unpostedCount} ${s.awaitingApproval}'
+                                : s.awaitingApproval,
                             icon: Icons.hourglass_top,
                             accent: AppColors.orange,
                             onTap: () => context.go('/employee/earnings'),
@@ -988,8 +991,11 @@ class EmployeeEarningsScreen extends ConsumerWidget {
                           child: KpiCard(
                             title: s.pendingEarningsLabel,
                             value: AppFormatters.inrFromPaise(
-                                monthSum.pendingEarningsPaise),
-                            subtitle: s.awaitingApproval,
+                                monthSum.pendingEarningsPaise +
+                                    monthSum.unpostedEstimatePaise),
+                            subtitle: monthSum.unpostedEstimatePaise > 0
+                                ? '${monthSum.pendingCount + monthSum.unpostedCount} ${s.awaitingApproval}'
+                                : s.awaitingApproval,
                             icon: Icons.hourglass_top,
                             accent: AppColors.orange,
                           ),
