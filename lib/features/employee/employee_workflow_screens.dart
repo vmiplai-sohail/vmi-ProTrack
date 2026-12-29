@@ -399,8 +399,8 @@ class _StartProductionScreenState extends ConsumerState<StartProductionScreen> {
                               items: buMachines
                                   .map((m) => SearchableDropdownItem<String>(
                                         value: m.id,
-                                        label: m.machineNumber,
-                                        subtitle: m.name,
+                                        label: m.name,
+                                        searchText: m.machineNumber,
                                       ))
                                   .toList(),
                               onChanged: (mid) => setState(() {

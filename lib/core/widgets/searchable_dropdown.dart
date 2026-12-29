@@ -264,7 +264,10 @@ class _SearchablePickerDialogState<T>
                               fontWeight: isSelected
                                   ? FontWeight.w800
                                   : FontWeight.w600,
-                              fontSize: 14.5,
+                              fontSize: (item.subtitle == null ||
+                                      item.subtitle!.isEmpty)
+                                  ? 16.5
+                                  : 14.5,
                             ),
                           ),
                           subtitle: item.subtitle != null &&
