@@ -439,6 +439,91 @@ class _VmiUnifiedLoginScreenState extends ConsumerState<VmiUnifiedLoginScreen>
     });
   }
 
+  void _openPortraitZoomModal({
+    required String name,
+    required String code,
+    required String photoUrl,
+  }) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        insetPadding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: AspectRatio(
+                    aspectRatio: 1,
+                    child: Image.network(
+                      photoUrl,
+                      fit: BoxFit.cover,
+                      alignment: Alignment.topCenter,
+                      errorBuilder: (_, _, _) => const Center(
+                        child: Icon(Icons.person, size: 72, color: Color(0xFF9CA3AF)),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFF111827),
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    const Icon(
+                      Icons.verified_rounded,
+                      color: Color(0xFF16A34A),
+                      size: 18,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Employee ID – $code',
+                  style: const TextStyle(
+                    color: Color(0xFF4B5563),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF2563EB),
+                    ),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: const Text('Close'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _openDeviceSetupModal() async {
     await showGeneralDialog<void>(
       context: context,
@@ -655,15 +740,40 @@ class _VmiUnifiedLoginScreenState extends ConsumerState<VmiUnifiedLoginScreen>
                         top: outerPadV,
                         bottom: outerPadV,
                       ),
-                      child: FadeTransition(
-                        opacity: _panelFade,
-                        child: SlideTransition(
-                          position: _panelSlide,
-                          child: SizedBox(
-                            width: panelWidth,
-                            child: wrappedGlassPanel,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          if (w >= 960 &&
+                              isKioskAuthorized &&
+                              matchedName != null &&
+                              _livePhotoUrl != null &&
+                              _livePhotoUrl!.trim().isNotEmpty) ...[
+                            _BigEmployeePortraitSpotlight(
+                              key: ValueKey('spot_${code}_$_livePhotoUrl'),
+                              name: matchedName,
+                              code: code,
+                              photoUrl: _livePhotoUrl!,
+                              compact: w < 1260 || h < 740,
+                              onTap: () => _openPortraitZoomModal(
+                                name: matchedName,
+                                code: code,
+                                photoUrl: _livePhotoUrl!,
+                              ),
+                            ),
+                            SizedBox(width: w < 1260 ? 16 : 24),
+                          ],
+                          FadeTransition(
+                            opacity: _panelFade,
+                            child: SlideTransition(
+                              position: _panelSlide,
+                              child: SizedBox(
+                                width: panelWidth,
+                                child: wrappedGlassPanel,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),
@@ -773,10 +883,10 @@ class _VmiUnifiedLoginScreenState extends ConsumerState<VmiUnifiedLoginScreen>
             ? 40.0
             : 43.0;
     final double identitySlotHeight = veryCompact
-        ? 50.0
+        ? 56.0
         : compact
-            ? 52.0
-            : 56.0;
+            ? 62.0
+            : 68.0;
     final double keyHeight = veryCompact
         ? 36.0
         : compact
@@ -918,6 +1028,14 @@ class _VmiUnifiedLoginScreenState extends ConsumerState<VmiUnifiedLoginScreen>
                                     photoUrl: _livePhotoUrl,
                                     compact: compact,
                                     veryCompact: veryCompact,
+                                    onTapPhoto: (_livePhotoUrl != null &&
+                                            _livePhotoUrl!.trim().isNotEmpty)
+                                        ? () => _openPortraitZoomModal(
+                                              name: matchedName,
+                                              code: code,
+                                              photoUrl: _livePhotoUrl!,
+                                            )
+                                        : null,
                                   )
                                 : Container(
                                     key: ValueKey('id_err_$_lookupError'),
@@ -1235,6 +1353,131 @@ class _VmiUnifiedLoginScreenState extends ConsumerState<VmiUnifiedLoginScreen>
 // =============================================================================
 // REUSABLE EMPLOYEE IDENTIFICATION CARD & FUTURE-READY AVATAR
 // =============================================================================
+class _BigEmployeePortraitSpotlight extends StatelessWidget {
+  const _BigEmployeePortraitSpotlight({
+    super.key,
+    required this.name,
+    required this.code,
+    required this.photoUrl,
+    required this.compact,
+    required this.onTap,
+  });
+
+  final String name;
+  final String code;
+  final String photoUrl;
+  final bool compact;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cardWidth = compact ? 200.0 : 238.0;
+    final photoHeight = compact ? 210.0 : 254.0;
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+      builder: (_, t, child) => Opacity(
+        opacity: t,
+        child: Transform.scale(
+          scale: 0.94 + (0.06 * t),
+          child: child,
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            width: cardWidth,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.94),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: Colors.white,
+                width: 2.0,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.24),
+                  blurRadius: 28,
+                  offset: const Offset(0, 12),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: SizedBox(
+                    height: photoHeight,
+                    child: Image.network(
+                      photoUrl,
+                      fit: BoxFit.cover,
+                      alignment: Alignment.topCenter,
+                      errorBuilder: (_, _, _) => Container(
+                        color: const Color(0xFFF3F4F6),
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.person_rounded,
+                          size: 64,
+                          color: Color(0xFF9CA3AF),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: const Color(0xFF111827),
+                          fontSize: compact ? 15.5 : 17.0,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.25,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    const Icon(
+                      Icons.verified_rounded,
+                      color: Color(0xFF16A34A),
+                      size: 16,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Employee ID – $code',
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFF4B5563),
+                    fontSize: 12.0,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _EmployeeIdentityCard extends StatelessWidget {
   const _EmployeeIdentityCard({
     super.key,
@@ -1243,6 +1486,7 @@ class _EmployeeIdentityCard extends StatelessWidget {
     this.photoUrl,
     required this.compact,
     required this.veryCompact,
+    this.onTapPhoto,
   });
 
   final String name;
@@ -1250,12 +1494,13 @@ class _EmployeeIdentityCard extends StatelessWidget {
   final String? photoUrl;
   final bool compact;
   final bool veryCompact;
+  final VoidCallback? onTapPhoto;
 
   @override
   Widget build(BuildContext context) {
-    final avatarSize = veryCompact ? 32.0 : (compact ? 35.0 : 38.0);
-    final nameSize = veryCompact ? 14.5 : (compact ? 15.5 : 16.5);
-    final idSize = veryCompact ? 10.5 : 11.5;
+    final avatarSize = veryCompact ? 42.0 : (compact ? 48.0 : 54.0);
+    final nameSize = veryCompact ? 15.0 : (compact ? 16.0 : 17.0);
+    final idSize = veryCompact ? 11.0 : 12.0;
 
     return Container(
       padding: EdgeInsets.symmetric(
@@ -1272,11 +1517,14 @@ class _EmployeeIdentityCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          _EmployeeAvatar(
-            code: code,
-            name: name,
-            photoUrl: photoUrl,
-            size: avatarSize,
+          GestureDetector(
+            onTap: onTapPhoto,
+            child: _EmployeeAvatar(
+              code: code,
+              name: name,
+              photoUrl: photoUrl,
+              size: avatarSize,
+            ),
           ),
           const SizedBox(width: 11),
           Expanded(
@@ -1401,6 +1649,7 @@ class _EmployeeAvatar extends StatelessWidget {
         width: size,
         height: size,
         fit: BoxFit.cover,
+        alignment: Alignment.topCenter,
         errorBuilder: (_, _, _) => fallback,
       ),
     );
