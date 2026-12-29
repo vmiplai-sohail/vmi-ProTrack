@@ -106,6 +106,11 @@ class AppConfig {
 
   static bool get isDemo => environment == AppEnv.demo;
 
+  /// Temporary trial-run flag: when `false`, operators start production directly
+  /// and FPI submission is optional. Flip to `true` once all Quality / FPI
+  /// templates are uploaded to restore mandatory FPI gating.
+  static const bool requireMandatoryFpi = false;
+
   /// Configurable employee inactivity logout duration (seconds).
   static const int defaultEmployeeIdleTimeoutSeconds = 60;
 

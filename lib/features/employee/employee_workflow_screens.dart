@@ -494,10 +494,17 @@ class _StartProductionScreenState extends ConsumerState<StartProductionScreen> {
                             children: [
                               RadioListTile<bool>(
                                 value: true,
-                                title: Text(s.newBatchLabel,
+                                title: Text(
+                                    AppConfig.requireMandatoryFpi
+                                        ? s.newBatchLabel
+                                        : 'New Batch (FPI Optional)',
                                     style: const TextStyle(
                                         fontWeight: FontWeight.w700)),
-                                subtitle: Text(s.newBatchDesc),
+                                subtitle: Text(
+                                  AppConfig.requireMandatoryFpi
+                                      ? s.newBatchDesc
+                                      : 'Auto-generates unique Batch ID. Start production directly; FPI is optional until Quality data is loaded.',
+                                ),
                               ),
                               RadioListTile<bool>(
                                 value: false,
@@ -671,11 +678,15 @@ class _StartProductionScreenState extends ConsumerState<StartProductionScreen> {
                           height: 58,
                           child: AsyncActionButton(
                             key: const Key('start_job_confirm_btn'),
-                            backgroundColor: AppColors.blue,
-                            icon: Icons.fact_check_outlined,
-                            label: _isNewBatch
+                            backgroundColor: AppConfig.requireMandatoryFpi
+                                ? AppColors.blue
+                                : AppColors.green,
+                            icon: AppConfig.requireMandatoryFpi
+                                ? Icons.fact_check_outlined
+                                : Icons.play_arrow_rounded,
+                            label: AppConfig.requireMandatoryFpi && _isNewBatch
                                 ? 'Proceed to First Piece Inspection'
-                                : s.startJobNow,
+                                : 'Start Production',
                             loadingLabel: 'Starting...',
                             enabled: hasAssignedBu &&
                                 bu != null &&
@@ -687,6 +698,9 @@ class _StartProductionScreenState extends ConsumerState<StartProductionScreen> {
                                 holdOnSetup == null &&
                                 (_isNewBatch || _selectedBatch != null),
                             onPressed: () async {
+                                    final openFpi =
+                                        AppConfig.requireMandatoryFpi &&
+                                            _isNewBatch;
                                     if (!AppConfig.isDemo) {
                                       final err = await ref
                                           .read(demoAppProvider.notifier)
@@ -714,7 +728,7 @@ class _StartProductionScreenState extends ConsumerState<StartProductionScreen> {
                                                   _selectedMachine!.id &&
                                               j.status == JobStatus.active)
                                           .firstOrNull;
-                                      if (_isNewBatch && newest != null) {
+                                      if (openFpi && newest != null) {
                                         context.go('/employee/fpi/${newest.id}');
                                       } else {
                                         context.go('/employee/active-jobs');
@@ -735,8 +749,9 @@ class _StartProductionScreenState extends ConsumerState<StartProductionScreen> {
                                             existingBatch: _selectedBatch,
                                             isNewSetup: _isNewSetup,
                                           );
-                                      if (job.fpiStatus ==
-                                          FpiStatus.notSubmitted) {
+                                      if (openFpi &&
+                                          job.fpiStatus ==
+                                              FpiStatus.notSubmitted) {
                                         context.go('/employee/fpi/${job.id}');
                                       } else {
                                         context.go('/employee/active-jobs');
@@ -750,6 +765,83 @@ class _StartProductionScreenState extends ConsumerState<StartProductionScreen> {
                                   },
                           ),
                         ),
+                        if (!AppConfig.requireMandatoryFpi && _isNewBatch) ...[
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            height: 46,
+                            child: OutlinedButton.icon(
+                              icon: const Icon(Icons.fact_check_outlined,
+                                  size: 18),
+                              label: const Text(
+                                  'Start & Open Optional FPI Report'),
+                              onPressed: (hasAssignedBu &&
+                                      bu != null &&
+                                      _selectedPart != null &&
+                                      _selectedOp != null &&
+                                      _selectedMachine != null &&
+                                      hasRate &&
+                                      conflictingMachineJob == null &&
+                                      holdOnSetup == null)
+                                  ? () async {
+                                      if (!AppConfig.isDemo) {
+                                        final err = await ref
+                                            .read(demoAppProvider.notifier)
+                                            .startProductionJobLive(
+                                              bu: bu,
+                                              part: _selectedPart!,
+                                              operation: _selectedOp!,
+                                              machine: _selectedMachine!,
+                                              isGroup: false,
+                                              group: null,
+                                              isNewBatch: true,
+                                              existingBatch: null,
+                                            );
+                                        if (!context.mounted) return;
+                                        if (err != null) {
+                                          setState(() => _error =
+                                              friendlyErrorMessage(err));
+                                          return;
+                                        }
+                                        final newest = ref
+                                            .read(demoAppProvider)
+                                            .jobs
+                                            .where((j) =>
+                                                j.machineId ==
+                                                    _selectedMachine!.id &&
+                                                j.status == JobStatus.active)
+                                            .firstOrNull;
+                                        if (newest != null) {
+                                          context
+                                              .go('/employee/fpi/${newest.id}');
+                                        } else {
+                                          context.go('/employee/active-jobs');
+                                        }
+                                        return;
+                                      }
+                                      try {
+                                        final job = ref
+                                            .read(demoAppProvider.notifier)
+                                            .startProductionJob(
+                                              bu: bu,
+                                              part: _selectedPart!,
+                                              operation: _selectedOp!,
+                                              machine: _selectedMachine!,
+                                              isGroup: false,
+                                              group: null,
+                                              isNewBatch: true,
+                                              existingBatch: null,
+                                              isNewSetup: _isNewSetup,
+                                            );
+                                        context.go('/employee/fpi/${job.id}');
+                                      } catch (e) {
+                                        setState(() =>
+                                            _error = friendlyErrorMessage(e));
+                                      }
+                                    }
+                                  : null,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
