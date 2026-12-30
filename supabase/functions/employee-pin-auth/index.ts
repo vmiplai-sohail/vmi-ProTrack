@@ -249,25 +249,9 @@ Deno.serve(async (req) => {
       return await genericFail("employee_missing_or_inactive");
     }
 
-    const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
-    const { data: allBuRows } = await admin
-      .from("employee_business_units")
-      .select("business_unit_id, business_units!inner(is_active, name)")
-      .eq("employee_id", employee.id)
-      .eq("is_active", true)
-      .lte("effective_from", todayIst)
-      .or(`effective_until.is.null,effective_until.gte.${todayIst}`);
-
-    const hasAnyBu = Array.isArray(allBuRows) && allBuRows.length > 0;
-    const buAuth = (allBuRows ?? []).filter((r: { business_unit_id: string }) => r.business_unit_id === device.business_unit_id);
-
-    // Clear friendly message when employee has no BU assigned yet!
-    if (!hasAnyBu) {
-      return json(403, { error: "Your business unit has not been assigned. Please contact your supervisor." });
-    }
-    if (buAuth.length === 0) {
-      return await genericFail("unauthorized_bu");
-    }
+    // Business Unit assignment restriction removed per owner instruction:
+    // any active existing employee may log in on an authorized tablet
+    // (using the tablet's active Business Unit).
 
     const { data: authRows } = await admin.rpc("srv_get_employee_auth", {
       p_employee_id: employee.id,

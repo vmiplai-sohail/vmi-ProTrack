@@ -86,11 +86,9 @@ class _StartProductionScreenState extends ConsumerState<StartProductionScreen> {
       _selectedOp = validOps.firstOrNull;
     }
 
-    // Check assigned Business Unit (employees without BU cannot start production!)
-    final activeEmp = app.activeEmployee;
-    final hasAssignedBu = activeBus.isNotEmpty &&
-        (AppConfig.isDemo ||
-            (activeEmp == null || activeEmp.authorizedBuIds.isNotEmpty));
+    // Business Unit restriction removed for employees per owner instruction:
+    // any active logged-in employee can start production on an active BU.
+    final hasAssignedBu = activeBus.isNotEmpty;
 
     // Identify currently occupied physical machines (active or on_hold jobs!).
     final occupiedMachineIds = app.jobs
