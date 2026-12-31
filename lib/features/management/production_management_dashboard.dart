@@ -449,7 +449,7 @@ class _ProductionManagementDashboardState
                 final rwQty = int.tryParse(rwQtyCtrl.text.trim()) ?? 0;
                 final rejReason = rejReasonCtrl.text.trim();
                 final remarks = reasonCtrl.text.trim();
-                if (vQty <= 0 || rQty < 0 || rwQty < 0 || (rQty + rwQty) > vQty) {
+                if (vQty < 0 || rQty < 0 || rwQty < 0 || (rQty + rwQty) > vQty) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text('Invalid quantities. Rejection + Rework cannot exceed Verified Qty.'),

@@ -7,6 +7,7 @@ class BusinessRules {
   const BusinessRules._();
 
   /// Validate production submission quantities.
+  /// Temporarily permits totalQty == 0 (with rejected=0, rework=0) per owner instruction.
   /// Returns null if valid, or a clear error message if invalid.
   static String? validateQuantities({
     required int totalQty,
@@ -15,9 +16,6 @@ class BusinessRules {
   }) {
     if (totalQty < 0 || rejectedQty < 0 || reworkQty < 0) {
       return 'Quantities cannot be negative.';
-    }
-    if (totalQty == 0) {
-      return 'Total processed quantity must be greater than zero.';
     }
     if (rejectedQty + reworkQty > totalQty) {
       return 'Rejected + Rework ($rejectedQty + $reworkQty = ${rejectedQty + reworkQty}) cannot exceed Total Processed ($totalQty).';

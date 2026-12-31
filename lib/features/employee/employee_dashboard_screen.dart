@@ -924,7 +924,7 @@ class EmployeeEarningsScreen extends ConsumerWidget {
     final emp = app.activeEmployee ?? app.employees.first;
     final myJobs = ref
         .watch(employeeOwnJobsProvider)
-        .where((j) => j.totalQty > 0)
+        .where((j) => j.totalQty > 0 || j.status != JobStatus.active)
         .toList();
     final opToday = EarningsAggregationService.currentOperationalDate(clock);
 

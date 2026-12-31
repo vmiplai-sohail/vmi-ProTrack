@@ -44,6 +44,40 @@ void main() {
       );
       expect(err, isNotNull);
     });
+
+    test('Zero part count submission is allowed with 0 rej/rework', () {
+      expect(
+        BusinessRules.validateQuantities(
+          totalQty: 0,
+          rejectedQty: 0,
+          reworkQty: 0,
+        ),
+        isNull,
+      );
+      expect(
+        BusinessRules.calculateAcceptedQty(
+          totalQty: 0,
+          rejectedQty: 0,
+          reworkQty: 0,
+        ),
+        0,
+      );
+      expect(
+        BusinessRules.calculatePieceRateEarningsPaise(
+          totalOriginalQty: 0,
+          ratePerPiecePaise: 500,
+        ),
+        0,
+      );
+      expect(
+        BusinessRules.validateQuantities(
+          totalQty: 0,
+          rejectedQty: 1,
+          reworkQty: 0,
+        ),
+        isNotNull,
+      );
+    });
   });
 
   group('Group Production Distribution Rules', () {
